@@ -47,6 +47,12 @@ internal sealed class ControllerView : Control
         shell.AddBezier(260,57, 188,61, 170,30, 108,55);
         shell.CloseFigure();
         using var paint = new LinearGradientBrush(new Point(0,45), new Point(0,245), Color.FromArgb(104,127,150), Color.FromArgb(48,62,83));
+        using var shadow = new SolidBrush(Color.FromArgb(65,0,0,0));
+        g.TranslateTransform(0,8);
+        g.FillPath(shadow,shell);
+        g.TranslateTransform(0,-8);
+        paint.InterpolationColors = new ColorBlend { Positions = [0f,.14f,.5f,.86f,1f],
+            Colors = [Color.FromArgb(167,188,203),Color.FromArgb(87,111,137),Color.FromArgb(56,75,99),Color.FromArgb(45,58,81),Color.FromArgb(25,33,49)] };
         g.FillPath(paint,shell);
         using var edge = new Pen(Color.FromArgb(145,169,187),2);
         g.DrawPath(edge,shell);
@@ -56,7 +62,12 @@ internal sealed class ControllerView : Control
         void Key(int x,int y,int w,int h,string title,bool pressed,Color? ink = null)
         {
             var area = new Rectangle(x-w/2,y-h/2,w,h);
-            g.FillEllipse(pressed ? active : well,area);
+            g.FillEllipse(shadow,area.X,area.Y+3,w,h);
+            using var cap = new LinearGradientBrush(area, pressed ? Color.White : Color.FromArgb(68,82,100),
+                pressed ? active.Color : well.Color,90f);
+            g.FillEllipse(cap,area);
+            using var rim = new Pen(pressed ? Color.Aquamarine : ink ?? Color.FromArgb(112,133,152),1.4f);
+            g.DrawEllipse(rim,area);
             using var text = new SolidBrush(pressed ? Color.Black : ink ?? Color.WhiteSmoke);
             g.DrawString(title,labelFont,text,area,format);
         }

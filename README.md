@@ -5,7 +5,7 @@ Diagnóstico e mapeamento para o controle USB DragonRise/Microntek (VID `0079`, 
 ## Uso
 
 - Abra o atalho **Gamepad Bridge**. A janela mostra eixos, botões pressionados, POV e valores mapeados em tempo real. Os índices começam em zero. O POV usa bits hexadecimais 1 (cima), 2 (direita), 4 (baixo) e 8 (esquerda).
-- Para mapear um botão, selecione a linha, clique em **Capturar botão**, pressione o botão físico e salve o perfil. Use `-1` para deixar um botão sem associação. LT e RT são digitais neste controle. Confira o perfil inicial porque a ordem varia entre modelos.
+- Em **Mapeamento**, clique no comando Xbox e pressione o botão físico desejado. A associação é salva imediatamente. Se já estiver em uso, os dois comandos trocam de botão. Esc cancela a captura.
 - Com os analógicos em repouso, clique em **Calibrar eixos**. Gire os dois analógicos até os limites e conclua. Os índices, a inversão e a zona morta também podem ser editados.
 - O perfil ativo e os logs ficam em `%LOCALAPPDATA%\Gamepad Bridge`. Importe e exporte perfis JSON pela janela. Fechar a janela envia o programa para a bandeja. Use **Sair** no menu do ícone para encerrar. A inicialização na bandeja é opcional.
 - Quando o controle desconecta, os valores voltam ao neutro e o app passa a procurar o dispositivo novamente. Com vários controles do mesmo VID/PID, o app abre o primeiro que o SDL listar.

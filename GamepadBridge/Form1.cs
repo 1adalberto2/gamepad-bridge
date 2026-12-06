@@ -19,7 +19,7 @@ internal sealed class Form1 : Form
     private readonly DataGridView axes = new();
     private readonly DataGridView buttons = new();
     private readonly Button calibrate = new() { Text = "Calibrar eixos", AutoSize = true };
-    private readonly Button capture = new() { Text = "Capturar botão", AutoSize = true };
+    private readonly Label summary = new() { AutoSize = true, Padding = new Padding(0,12,0,12) };
     private Profile profile = Profile.Default();
     private Raw raw = Raw.Neutral;
     private bool closing;
@@ -40,36 +40,80 @@ internal sealed class Form1 : Form
         MinimumSize = new(690, 640);
         Size = new(790, 700);
         StartPosition = FormStartPosition.CenterScreen;
-        var layout = new FlowLayoutPanel
-        {
-            Dock = DockStyle.Fill, FlowDirection = FlowDirection.TopDown,
-            WrapContents = false, AutoScroll = true, Padding = new Padding(15)
-        };
-        var tabs = new TabControl { Dock = DockStyle.Fill, Padding = new Point(20,7) };
-        var monitor = new TabPage("Controle") { BackColor = BackColor, ForeColor = ForeColor };
-        var settings = new TabPage("Mapeamento") { BackColor = BackColor, ForeColor = ForeColor };
-        tabs.TabPages.AddRange([monitor, settings]);
-        Controls.Add(tabs);
-        var dashboard = new FlowLayoutPanel { Dock = DockStyle.Fill, FlowDirection = FlowDirection.TopDown, WrapContents = false, AutoScroll = true, Padding = new Padding(16) };
-        monitor.Controls.Add(dashboard);
-        settings.Controls.Add(layout);
+        Size = new(1000,720);
+        MinimumSize = new(860,610);
         Icon = Icon.ExtractAssociatedIcon(Application.ExecutablePath);
-        dashboard.Controls.Add(new Label { Text = "Gamepad Bridge", Font = new("Segoe UI", 22, FontStyle.Bold), AutoSize = true });
-        dashboard.Controls.Add(status);
+        var sidebar = new FlowLayoutPanel { Dock = DockStyle.Left, Width = 184, BackColor = Color.FromArgb(18,23,33),
+            Padding = new Padding(12,24,12,0), FlowDirection = FlowDirection.TopDown, WrapContents = false };
+        var content = new Panel { Dock = DockStyle.Fill };
+        Controls.Add(content);
+        Controls.Add(sidebar);
+        sidebar.Controls.Add(new Label { Text = "Gamepad Bridge", ForeColor = Color.Aquamarine, AutoSize = true,
+            Font = new("Segoe UI", 14, FontStyle.Bold), Margin = new Padding(3,0,0,24) });
+        var pages = new List<(Button Nav, FlowLayoutPanel Page)>();
+        void ShowPage(int index)
+        {
+            captureRow = -1;
+            foreach (var (nav,page) in pages)
+            {
+                bool selected = page == pages[index].Page;
+                page.Visible = selected;
+                nav.BackColor = selected ? Color.FromArgb(48,78,101) : sidebar.BackColor;
+            }
+        }
+        FlowLayoutPanel Page(string name)
+        {
+            int index = pages.Count;
+            var nav = ActionButton(name, () => ShowPage(index));
+            nav.Size = new(154,40);
+            nav.AutoSize = false;
+            nav.TextAlign = ContentAlignment.MiddleLeft;
+            sidebar.Controls.Add(nav);
+            var page = new FlowLayoutPanel { Dock = DockStyle.Fill, AutoScroll = true, WrapContents = false,
+                FlowDirection = FlowDirection.TopDown, Padding = new Padding(18), Visible = false };
+            content.Controls.Add(page);
+            page.Controls.Add(new Label { Text = name, Font = new("Segoe UI",21,FontStyle.Bold), AutoSize = true,
+                Margin = new Padding(2,2,0,18) });
+            pages.Add((nav,page));
+            return page;
+        }
+        var dashboard = Page("Visão geral");
+        var devices = Page("Dispositivos");
+        var mapping = Page("Mapeamento");
+        var calibrationPage = Page("Calibração");
+        var diagnostics = Page("Diagnóstico");
+        var options = Page("Configurações");
         dashboard.Controls.Add(controller);
         dashboard.SizeChanged += (_, _) => controller.Width = Math.Max(240, dashboard.ClientSize.Width - 56);
-        dashboard.Controls.Add(live);
-        dashboard.Controls.Add(ActionButton("Roteiro de teste", () => Safe(() => Process.Start(new ProcessStartInfo(Path.Combine(AppContext.BaseDirectory, "TESTE.txt")) { UseShellExecute = true }))));
-        layout.Controls.Add(Configure(axes, 640, 135, "Eixo", "Índice", "Mínimo", "Centro", "Máximo", "Zona morta", "Inverter"));
-        layout.Controls.Add(Configure(buttons, 640, 210, "Xbox", "Botão SDL (−1 desativa)"));
-        var actions = new FlowLayoutPanel { AutoSize = true, WrapContents = false };
-        actions.Controls.AddRange([calibrate, capture,
-            ActionButton("Salvar perfil", () => Apply(save: true)),
-            ActionButton("Importar", Import), ActionButton("Exportar", Export),
-            ActionButton("Logs", OpenLogs)]);
-        layout.Controls.Add(actions);
-        layout.Controls.Add(note);
-        dashboard.Controls.Add(virtualBox);
+        dashboard.Controls.Add(summary);
+        dashboard.Controls.Add(ActionButton("Editar botões", () => ShowPage(2)));
+        devices.Controls.Add(status);
+        devices.Controls.Add(virtualBox);
+        diagnostics.Controls.Add(live);
+        diagnostics.Controls.Add(ActionButton("Abrir logs", OpenLogs));
+        diagnostics.Controls.Add(ActionButton("Roteiro de teste", () => Safe(() => Process.Start(new ProcessStartInfo(Path.Combine(AppContext.BaseDirectory, "TESTE.txt")) { UseShellExecute = true }))));
+        calibrationPage.Controls.Add(Configure(axes, 620, 140, "Eixo", "Índice", "Mínimo", "Centro", "Máximo", "Zona morta", "Inverter"));
+        calibrationPage.Controls.Add(calibrate);
+        calibrationPage.Controls.Add(ActionButton("Salvar ajustes", () => Apply(true)));
+        mapping.Controls.Add(new Label { Text = "Escolha o comando Xbox e pressione o botão correspondente no controle USB.", AutoSize = true });
+        Configure(buttons, 620, 335, "Comando Xbox", "Botão físico");
+        buttons.ReadOnly = true;
+        buttons.SelectionMode = DataGridViewSelectionMode.FullRowSelect;
+        mapping.Controls.Add(buttons);
+        buttons.CellClick += (_, e) => BeginCapture(e.RowIndex);
+        buttons.KeyDown += (_, e) => { if (e.KeyCode == Keys.Enter) { e.SuppressKeyPress = true; BeginCapture(buttons.CurrentCell?.RowIndex ?? -1); } };
+        KeyPreview = true;
+        KeyDown += (_, e) => { if (e.KeyCode == Keys.Escape && captureRow >= 0) { captureRow = -1; note.Text = "Captura cancelada."; } };
+        options.Controls.Add(ActionButton("Importar perfil", Import));
+        options.Controls.Add(ActionButton("Exportar perfil", Export));
+        note.Dock = DockStyle.Bottom;
+        note.AutoSize = false;
+        note.Height = 42;
+        note.Padding = new Padding(14,8,0,0);
+        note.ForeColor = Color.Aquamarine;
+        content.Controls.Add(note);
+        note.BringToFront();
+        ShowPage(0);
         virtualBox.CheckedChanged += ToggleVirtual;
 
         using var key = Registry.CurrentUser.OpenSubKey(RunKey);
@@ -81,7 +125,7 @@ internal sealed class Form1 : Form
             if (startup.Checked) writable.SetValue("GamepadBridge", $"\"{Application.ExecutablePath}\" --tray");
             else writable.DeleteValue("GamepadBridge", throwOnMissingValue: false);
         });
-        dashboard.Controls.Add(startup);
+        options.Controls.Add(startup);
 
         var menu = new ContextMenuStrip();
         menu.Items.Add("Abrir", null, (_, _) => RestoreWindow());
@@ -108,13 +152,6 @@ internal sealed class Form1 : Form
 
         if (File.Exists(ProfilePath)) Safe(() => profile = Profile.Load(ProfilePath));
         Populate();
-        capture.Click += (_, _) =>
-        {
-            if (!input.Connected || buttons.CurrentCell is null) return;
-            captureRow = buttons.CurrentCell.RowIndex;
-            previous = (bool[])raw.Buttons.Clone();
-            note.Text = $"Pressione o botão físico para {buttons.Rows[captureRow].Cells[0].Value}.";
-        };
         calibrate.Click += (_, _) => Safe(Calibrate);
         input.Changed += Program.Log;
         timer.Tick += (_, _) => TickInput();
@@ -122,9 +159,24 @@ internal sealed class Form1 : Form
         Program.Log("Gamepad Bridge iniciado");
     }
 
+    private void BeginCapture(int slot)
+    {
+        if (slot < 0) return;
+        if (!input.Connected) { note.Text = "Conecte o controle para mapear."; return; }
+        captureRow = slot;
+        previous = (bool[])raw.Buttons.Clone();
+        note.Text = $"Pressione o botão físico para {SlotNames.Split(',')[slot]}   •   Esc cancela";
+    }
+
     private static Button ActionButton(string title, Action action)
     {
         var button = new Button { Text = title, AutoSize = true };
+        button.FlatStyle = FlatStyle.Flat;
+        button.FlatAppearance.BorderSize = 0;
+        button.BackColor = Color.FromArgb(48,64,82);
+        button.ForeColor = Color.WhiteSmoke;
+        button.Padding = new Padding(8,3,8,3);
+        button.Cursor = Cursors.Hand;
         button.Click += (_, _) => action();
         return button;
     }
@@ -133,7 +185,14 @@ internal sealed class Form1 : Form
     {
         grid.Size = new(width, height);
         grid.BackgroundColor = Color.FromArgb(34, 39, 48);
-        grid.ForeColor = Color.Black;
+        grid.EnableHeadersVisualStyles = false;
+        grid.BorderStyle = BorderStyle.None;
+        grid.GridColor = Color.FromArgb(52,64,81);
+        grid.ColumnHeadersDefaultCellStyle.BackColor = Color.FromArgb(44,57,74);
+        grid.ColumnHeadersDefaultCellStyle.ForeColor = Color.WhiteSmoke;
+        grid.DefaultCellStyle.BackColor = Color.FromArgb(31,40,53);
+        grid.DefaultCellStyle.ForeColor = Color.WhiteSmoke;
+        grid.DefaultCellStyle.SelectionBackColor = Color.Teal;
         grid.RowHeadersVisible = false;
         grid.AllowUserToAddRows = false;
         grid.AllowUserToDeleteRows = false;
@@ -272,9 +331,17 @@ internal sealed class Form1 : Form
                         if (raw.Buttons[i] && !previous[i]) { pressed = i; break; }
                     if (pressed >= 0)
                     {
-                        buttons.Rows[captureRow].Cells[1].Value = pressed;
+                        int slot = captureRow;
                         captureRow = -1;
-                        note.Text = "Botão capturado. Salve o perfil para aplicar.";
+                        Safe(() =>
+                        {
+                            var candidate = profile.Bind(slot, pressed);
+                            candidate.Save(ProfilePath);
+                            profile = candidate;
+                            for (int i = 0; i < candidate.Buttons.Length; i++)
+                                buttons.Rows[i].Cells[1].Value = candidate.Buttons[i];
+                            note.Text = $"{SlotNames.Split(',')[slot]}  ←  Botão {pressed}   •   Perfil salvo";
+                        });
                     }
                 }
                 previous = raw.Buttons;
@@ -294,6 +361,7 @@ internal sealed class Form1 : Form
 
             if (!Visible) return;
             status.Text = input.Description;
+            summary.Text = $"{input.Description}   •   Xbox 360 {(output is null ? "inativo" : "ativo")}";
             live.Text = $"Eixos ({raw.Axes.Length})  {string.Join("  ", raw.Axes.Select((a, i) => $"{i}={a,6}"))}\n" +
                 $"Botões ({raw.Buttons.Length})  {string.Join(", ", Enumerable.Range(0, raw.Buttons.Length).Where(i => raw.Buttons[i]))}  |  POV ({input.HatCount})  {raw.Hat:X}\n" +
                 $"Mapeado  {mapped.LX,6} {mapped.LY,6} {mapped.RX,6} {mapped.RY,6}  |  {mapped.Buttons:X4}  LT {mapped.LT}  RT {mapped.RT}";

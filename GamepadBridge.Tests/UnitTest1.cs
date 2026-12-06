@@ -4,6 +4,17 @@ namespace GamepadBridge.Tests;
 
 public class ProfileTests
 {
+    [Fact]
+    public void BindingSwapsOccupiedButtonsWithoutChangingOriginalProfile()
+    {
+        var original = Profile.Default();
+        var updated = original.Bind(0, original.Buttons[1]);
+        Assert.True(updated.Valid);
+        Assert.Equal(original.Buttons[1], updated.Buttons[0]);
+        Assert.Equal(original.Buttons[0], updated.Buttons[1]);
+        Assert.Equal(updated.Buttons, updated.Bind(0, updated.Buttons[0]).Buttons);
+    }
+
     [Theory]
     [InlineData(-32768, -32768)]
     [InlineData(-3500, 0)]

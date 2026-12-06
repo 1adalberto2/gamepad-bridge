@@ -42,6 +42,16 @@ public record Profile(Axis[] Axes, int[] Buttons, int Version = 1)
     private static readonly ushort[] Masks =
         [0x1000, 0x2000, 0x4000, 0x8000, 0x0100, 0x0200, 0x0020, 0x0010, 0x0040, 0x0080];
 
+    public Profile Bind(int slot, int physical)
+    {
+        if ((uint)slot >= Buttons.Length || physical is < 0 or > 255) throw new ArgumentOutOfRangeException();
+        var next = (int[])Buttons.Clone();
+        int other = Array.IndexOf(next, physical);
+        if (other >= 0) next[other] = next[slot];
+        next[slot] = physical;
+        return this with { Buttons = next };
+    }
+
     public Pad Map(Raw input)
     {
         bool Pressed(int slot) => (uint)Buttons[slot] < input.Buttons.Length && input.Buttons[Buttons[slot]];
