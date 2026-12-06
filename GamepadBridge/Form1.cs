@@ -20,6 +20,9 @@ internal sealed class Form1 : Form
     private readonly DataGridView buttons = new();
     private readonly Button calibrate = new() { Text = "Calibrar eixos", AutoSize = true };
     private readonly Label summary = new() { AutoSize = true, Padding = new Padding(0,12,0,12) };
+    private readonly Label outputStatus = Studio.Caption("");
+    private readonly AxisMeter meters = new();
+    private readonly ToolTip tips = new();
     private Profile profile = Profile.Default();
     private Raw raw = Raw.Neutral;
     private bool closing;
@@ -30,28 +33,34 @@ internal sealed class Form1 : Form
     private (int[] Min, int[] Center, int[] Max)? calibration;
     private bool virtualRequested;
     private VirtualPad? output;
-    private readonly CheckBox virtualBox = new() { Text = "Saída Xbox 360 (USB/IP)", AutoSize = true };
+    private readonly StudioSwitch virtualBox = new() { Text = "Saída Xbox 360 (USB/IP)" };
 
     public Form1(Sdl input)
     {
         this.input = input;
         Text = "Gamepad Bridge";
         Font = new("Segoe UI", 10);
-        BackColor = Color.FromArgb(23, 26, 32);
+        BackColor = Studio.Canvas;
         ForeColor = Color.Gainsboro;
         MinimumSize = new(690, 640);
         Size = new(790, 700);
         StartPosition = FormStartPosition.CenterScreen;
-        Size = new(1000,720);
+        Size = new(1090,790);
         MinimumSize = new(860,610);
-        Icon = Icon.ExtractAssociatedIcon(Application.ExecutablePath);
-        var sidebar = new FlowLayoutPanel { Dock = DockStyle.Left, Width = 184, BackColor = Color.FromArgb(18,23,33),
+        using var iconStream = typeof(Form1).Assembly.GetManifestResourceStream("studio.ico")!;
+        using var sourceIcon = new Icon(iconStream,32,32);
+        Icon = (Icon)sourceIcon.Clone();
+        var sidebar = new FlowLayoutPanel { Dock = DockStyle.Left, Width = 204, BackColor = Color.FromArgb(17,25,38),
             Padding = new Padding(12,24,12,0), FlowDirection = FlowDirection.TopDown, WrapContents = false };
         var content = new Panel { Dock = DockStyle.Fill };
         Controls.Add(content);
         Controls.Add(sidebar);
-        sidebar.Controls.Add(new Label { Text = "Gamepad Bridge", ForeColor = Color.Aquamarine, AutoSize = true,
-            Font = new("Segoe UI", 14, FontStyle.Bold), Margin = new Padding(3,0,0,24) });
+        var brand = new PictureBox { Image = Icon?.ToBitmap(), SizeMode = PictureBoxSizeMode.Zoom,
+            Width=44, Height=44, Margin=new Padding(8,2,0,6) };
+        sidebar.Controls.Add(brand);
+        sidebar.Controls.Add(new Label { Text = "Gamepad Bridge", ForeColor = Color.WhiteSmoke, AutoSize = true,
+            Font = new("Segoe UI Semibold",14), Margin = new Padding(7,0,0,26) });
+        string[] glyphs = ["\uE80F","\uE7FC","\uE8FD","\uE9E9","\uE9D9","\uE713"];
         var pages = new List<(Button Nav, FlowLayoutPanel Page)>();
         void ShowPage(int index)
         {
@@ -60,19 +69,29 @@ internal sealed class Form1 : Form
             {
                 bool selected = page == pages[index].Page;
                 page.Visible = selected;
-                nav.BackColor = selected ? Color.FromArgb(48,78,101) : sidebar.BackColor;
+                nav.BackColor = selected ? Color.FromArgb(31,58,74) : sidebar.BackColor;
+                nav.ForeColor = selected ? Studio.Accent : Studio.Muted;
+                nav.Tag = selected;
+                nav.Invalidate();
             }
         }
         FlowLayoutPanel Page(string name)
         {
             int index = pages.Count;
             var nav = ActionButton(name, () => ShowPage(index));
-            nav.Size = new(154,40);
+            nav.Size = new(174,44);
+            nav.Padding = new Padding(38,2,0,2);
+            nav.Paint += (_, e) =>
+            {
+                using var iconFont = new Font("Segoe MDL2 Assets",13);
+                TextRenderer.DrawText(e.Graphics,glyphs[index],iconFont,new Point(12,13),nav.ForeColor);
+                if (nav.Tag is true) { using var bar = new SolidBrush(Studio.Accent); e.Graphics.FillRectangle(bar,1,10,3,24); }
+            };
             nav.AutoSize = false;
             nav.TextAlign = ContentAlignment.MiddleLeft;
             sidebar.Controls.Add(nav);
             var page = new FlowLayoutPanel { Dock = DockStyle.Fill, AutoScroll = true, WrapContents = false,
-                FlowDirection = FlowDirection.TopDown, Padding = new Padding(18), Visible = false };
+                FlowDirection = FlowDirection.TopDown, Padding = new Padding(22), Visible = false };
             content.Controls.Add(page);
             page.Controls.Add(new Label { Text = name, Font = new("Segoe UI",21,FontStyle.Bold), AutoSize = true,
                 Margin = new Padding(2,2,0,18) });
@@ -85,32 +104,79 @@ internal sealed class Form1 : Form
         var calibrationPage = Page("Calibração");
         var diagnostics = Page("Diagnóstico");
         var options = Page("Configurações");
-        dashboard.Controls.Add(controller);
-        dashboard.SizeChanged += (_, _) => controller.Width = Math.Max(240, dashboard.ClientSize.Width - 56);
-        dashboard.Controls.Add(summary);
-        dashboard.Controls.Add(ActionButton("Editar botões", () => ShowPage(2)));
-        devices.Controls.Add(status);
-        devices.Controls.Add(virtualBox);
-        diagnostics.Controls.Add(live);
-        diagnostics.Controls.Add(ActionButton("Abrir logs", OpenLogs));
-        diagnostics.Controls.Add(ActionButton("Roteiro de teste", () => Safe(() => Process.Start(new ProcessStartInfo(Path.Combine(AppContext.BaseDirectory, "TESTE.txt")) { UseShellExecute = true }))));
-        calibrationPage.Controls.Add(Configure(axes, 620, 140, "Eixo", "Índice", "Mínimo", "Centro", "Máximo", "Zona morta", "Inverter"));
-        calibrationPage.Controls.Add(calibrate);
-        calibrationPage.Controls.Add(ActionButton("Salvar ajustes", () => Apply(true)));
-        mapping.Controls.Add(new Label { Text = "Escolha o comando Xbox e pressione o botão correspondente no controle USB.", AutoSize = true });
-        mapping.Controls.Add(mappingPad);
-        mapping.SizeChanged += (_, _) => mappingPad.Width = Math.Max(240, mapping.ClientSize.Width - 56);
+        StudioCard Card(FlowLayoutPanel page,string caption,params Control[] items)
+        {
+            var card = new StudioCard();
+            card.Controls.Add(Studio.Caption(caption));
+            card.Controls.AddRange(items);
+            page.Controls.Add(card);
+            void Fit()
+            {
+                int width = Math.Max(350,page.ClientSize.Width-page.Padding.Horizontal-22);
+                card.MaximumSize = new Size(width,0);
+                card.MinimumSize = new Size(width,0);
+                foreach(Control item in items)
+                    if(item is ControllerView or DataGridView or AxisMeter) item.Width=width-50;
+            }
+            page.SizeChanged += (_,_)=>Fit();
+            Fit();
+            return card;
+        }
+        FlowLayoutPanel Row(params Control[] items)
+        {
+            var row=new FlowLayoutPanel { AutoSize=true, BackColor=Studio.Panel, WrapContents=true, Margin=Padding.Empty };
+            row.Controls.AddRange(items);
+            return row;
+        }
+        var edit = ActionButton("Editar mapeamento   →", () => ShowPage(2));
+        edit.BackColor = Studio.Accent;
+        edit.ForeColor = Studio.Canvas;
+        tips.SetToolTip(edit,"Escolha o botão Xbox e pressione o botão físico correspondente.");
+        controller.BackColor = Studio.Panel;
+        mappingPad.BackColor = Studio.Panel;
+        Card(dashboard,"Controle em tempo real",controller);
+        summary.Padding=new Padding(8,5,8,5);
+        outputStatus.Padding=summary.Padding;
+        summary.BackColor=outputStatus.BackColor=Color.FromArgb(35,49,64);
+        Card(dashboard,"Conexão",Row(summary,outputStatus),edit);
+        Card(devices,"Entrada física   /   USB HID",status);
+        Card(devices,"Saída virtual   /   Xbox 360",virtualBox);
+        live.BackColor=Studio.Panel; live.ForeColor=Studio.Accent;
+        Card(diagnostics,"Leitura de entrada",live);
+        Card(diagnostics,"Ferramentas",Row(ActionButton("Abrir logs", OpenLogs),
+            ActionButton("Roteiro de teste", () => Safe(() => Process.Start(new ProcessStartInfo(Path.Combine(AppContext.BaseDirectory, "TESTE.txt")) { UseShellExecute = true })))));
+        Card(calibrationPage,"Resposta dos analógicos",meters);
+        var zoneLabel = Studio.Caption("Zona morta do eixo selecionado");
+        var zone = new TrackBar { Width=300, Minimum=0, Maximum=32766, TickStyle=TickStyle.None,
+            BackColor=Studio.Panel, SmallChange=64, LargeChange=512 };
+        zone.Scroll += (_,_) =>
+        {
+            if(axes.CurrentRow is { } row) row.Cells[5].Value=zone.Value;
+            zoneLabel.Text=$"Zona morta   ·   {axes.CurrentRow?.Cells[0].Value}   ·   {zone.Value}";
+        };
+        void SyncZone()
+        {
+            if(axes.CurrentRow is not { } row || !int.TryParse(row.Cells[5].Value?.ToString(),out int value)) return;
+            zone.Value=Math.Clamp(value,zone.Minimum,zone.Maximum);
+            zoneLabel.Text=$"Zona morta   ·   {row.Cells[0].Value}   ·   {value}";
+        }
+        axes.SelectionChanged += (_,_)=>SyncZone();
+        axes.CellValueChanged += (_,_)=>SyncZone();
+        Card(calibrationPage,"Faixa de leitura e zona morta",
+            Configure(axes,620,148,"Eixo","Índice","Mínimo","Centro","Máximo","Zona morta","Inverter"),
+            zoneLabel,zone,Row(calibrate,ActionButton("Salvar ajustes", () => Apply(true))));
+        tips.SetToolTip(calibrate,"Comece com os analógicos em repouso. Depois, mova-os até os limites.");
+        Card(mapping,"Clique no comando Xbox que deseja ajustar",mappingPad);
         mappingPad.Picked += BeginCapture;
         Configure(buttons, 620, 335, "Comando Xbox", "Botão físico");
         buttons.ReadOnly = true;
         buttons.SelectionMode = DataGridViewSelectionMode.FullRowSelect;
-        mapping.Controls.Add(buttons);
+        Card(mapping,"Associações do perfil",buttons);
         buttons.CellClick += (_, e) => BeginCapture(e.RowIndex);
         buttons.KeyDown += (_, e) => { if (e.KeyCode == Keys.Enter) { e.SuppressKeyPress = true; BeginCapture(buttons.CurrentCell?.RowIndex ?? -1); } };
         KeyPreview = true;
         KeyDown += (_, e) => { if (e.KeyCode == Keys.Escape && captureRow >= 0) { captureRow = -1; note.Text = "Captura cancelada."; } };
-        options.Controls.Add(ActionButton("Importar perfil", Import));
-        options.Controls.Add(ActionButton("Exportar perfil", Export));
+        Card(options,"Perfis de controle   /   JSON",Row(ActionButton("Importar perfil", Import),ActionButton("Exportar perfil", Export)));
         note.Dock = DockStyle.Bottom;
         note.AutoSize = false;
         note.Height = 42;
@@ -122,7 +188,7 @@ internal sealed class Form1 : Form
         virtualBox.CheckedChanged += ToggleVirtual;
 
         using var key = Registry.CurrentUser.OpenSubKey(RunKey);
-        var startup = new CheckBox { Text = "Iniciar com o Windows na bandeja", AutoSize = true,
+        var startup = new StudioSwitch { Text = "Iniciar com o Windows na bandeja",
             Checked = key?.GetValue("GamepadBridge") is string };
         startup.CheckedChanged += (_, _) => Safe(() =>
         {
@@ -130,7 +196,7 @@ internal sealed class Form1 : Form
             if (startup.Checked) writable.SetValue("GamepadBridge", $"\"{Application.ExecutablePath}\" --tray");
             else writable.DeleteValue("GamepadBridge", throwOnMissingValue: false);
         });
-        options.Controls.Add(startup);
+        Card(options,"Inicialização",startup);
 
         var menu = new ContextMenuStrip();
         menu.Items.Add("Abrir", null, (_, _) => RestoreWindow());
@@ -147,6 +213,7 @@ internal sealed class Form1 : Form
         };
         FormClosed += (_, _) =>
         {
+            tips.Dispose();
             timer.Dispose();
             StopOutput();
             tray.Dispose();
@@ -200,9 +267,10 @@ internal sealed class Form1 : Form
 
     private static Button ActionButton(string title, Action action)
     {
-        var button = new Button { Text = title, AutoSize = true };
+        var button = new Button { Text = title, AutoSize = true, MinimumSize = new Size(0,36), UseVisualStyleBackColor = false };
         button.FlatStyle = FlatStyle.Flat;
         button.FlatAppearance.BorderSize = 0;
+        button.FlatAppearance.MouseDownBackColor = Color.SteelBlue;
         button.BackColor = Color.FromArgb(48,64,82);
         button.ForeColor = Color.WhiteSmoke;
         button.Padding = new Padding(8,3,8,3);
@@ -217,6 +285,12 @@ internal sealed class Form1 : Form
         grid.BackgroundColor = Color.FromArgb(34, 39, 48);
         grid.EnableHeadersVisualStyles = false;
         grid.BorderStyle = BorderStyle.None;
+        grid.CellBorderStyle = DataGridViewCellBorderStyle.SingleHorizontal;
+        grid.ColumnHeadersBorderStyle = DataGridViewHeaderBorderStyle.None;
+        grid.ColumnHeadersHeightSizeMode = DataGridViewColumnHeadersHeightSizeMode.DisableResizing;
+        grid.ColumnHeadersHeight = 30;
+        grid.RowTemplate.Height = 26;
+        grid.AlternatingRowsDefaultCellStyle.BackColor = Color.FromArgb(27,37,51);
         grid.GridColor = Color.FromArgb(52,64,81);
         grid.ColumnHeadersDefaultCellStyle.BackColor = Color.FromArgb(44,57,74);
         grid.ColumnHeadersDefaultCellStyle.ForeColor = Color.WhiteSmoke;
@@ -394,7 +468,11 @@ internal sealed class Form1 : Form
 
             if (!Visible) return;
             status.Text = input.Description;
-            summary.Text = $"{input.Description}   •   Xbox 360 {(output is null ? "inativo" : "ativo")}";
+            summary.Text = input.Connected ? "●   USB conectado" : "○   USB desconectado";
+            summary.ForeColor = input.Connected ? Studio.Green : Studio.Muted;
+            outputStatus.Text = output is null ? "○   Xbox 360 inativo" : "●   Xbox 360 ativo";
+            outputStatus.ForeColor = output is null ? Studio.Muted : Studio.Green;
+            meters.UpdateValues(mapped.LX,mapped.LY,mapped.RX,mapped.RY);
             live.Text = $"Eixos ({raw.Axes.Length})  {string.Join("  ", raw.Axes.Select((a, i) => $"{i}={a,6}"))}\n" +
                 $"Botões ({raw.Buttons.Length})  {string.Join(", ", Enumerable.Range(0, raw.Buttons.Length).Where(i => raw.Buttons[i]))}  |  POV ({input.HatCount})  {raw.Hat:X}\n" +
                 $"Mapeado  {mapped.LX,6} {mapped.LY,6} {mapped.RX,6} {mapped.RY,6}  |  {mapped.Buttons:X4}  LT {mapped.LT}  RT {mapped.RT}";
