@@ -25,6 +25,7 @@ internal sealed class VirtualPad : IDisposable
         context = new HMContext(HMBackend.Usbip);
         try
         {
+            context.LoadDefaultProfiles();
             profile = context.GetProfile("xbox-360-wired") ?? throw new InvalidOperationException("Perfil Xbox ausente.");
             controller = context.CreateController(profile, "gamepad-bridge", HMBackend.Usbip);
         }
