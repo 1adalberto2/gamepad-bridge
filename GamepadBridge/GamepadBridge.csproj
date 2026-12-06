@@ -9,6 +9,7 @@
     <PlatformTarget>x64</PlatformTarget>
   </PropertyGroup>
   <ItemGroup>
+    <EmbeddedResource Include="controller-reference.png" LogicalName="controller.png" />
     <Content Include="..\TESTE.txt" Link="TESTE.txt" CopyToOutputDirectory="PreserveNewest" />
     <ProjectReference Include="..\GamepadBridge.Core\GamepadBridge.Core.csproj" />
     <Reference Include="HIDMaestro.Core" HintPath="..\.deps\hm\HIDMaestro.Core.dll" />
@@ -20,4 +21,5 @@
     <Content Include="..\.deps\hm\THIRD-PARTY-NOTICES.txt" Link="HIDMaestro-THIRD-PARTY-NOTICES.txt" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 </Project>
+
 

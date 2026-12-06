@@ -23,6 +23,8 @@ internal sealed class Form1 : Form
     private Profile profile = Profile.Default();
     private Raw raw = Raw.Neutral;
     private bool closing;
+    private readonly ControllerView mappingPad = new() { Width = 640, Height = 270 };
+    private Form? capturePrompt;
     private int captureRow = -1;
     private bool[] previous = [];
     private (int[] Min, int[] Center, int[] Max)? calibration;
@@ -96,6 +98,9 @@ internal sealed class Form1 : Form
         calibrationPage.Controls.Add(calibrate);
         calibrationPage.Controls.Add(ActionButton("Salvar ajustes", () => Apply(true)));
         mapping.Controls.Add(new Label { Text = "Escolha o comando Xbox e pressione o botão correspondente no controle USB.", AutoSize = true });
+        mapping.Controls.Add(mappingPad);
+        mapping.SizeChanged += (_, _) => mappingPad.Width = Math.Max(240, mapping.ClientSize.Width - 56);
+        mappingPad.Picked += BeginCapture;
         Configure(buttons, 620, 335, "Comando Xbox", "Botão físico");
         buttons.ReadOnly = true;
         buttons.SelectionMode = DataGridViewSelectionMode.FullRowSelect;
@@ -161,11 +166,36 @@ internal sealed class Form1 : Form
 
     private void BeginCapture(int slot)
     {
-        if (slot < 0) return;
+        if (slot < 0 || capturePrompt is not null) return;
         if (!input.Connected) { note.Text = "Conecte o controle para mapear."; return; }
         captureRow = slot;
         previous = (bool[])raw.Buttons.Clone();
-        note.Text = $"Pressione o botão físico para {SlotNames.Split(',')[slot]}   •   Esc cancela";
+        string name = SlotNames.Split(',')[slot];
+        mappingPad.SelectSlot(slot);
+        buttons.CurrentCell = buttons.Rows[slot].Cells[0];
+        using var prompt = new Form
+        {
+            Text = $"Mapear {name}", BackColor = BackColor, ForeColor = ForeColor,
+            Font = Font, ClientSize = new(380,156), StartPosition = FormStartPosition.CenterParent,
+            FormBorderStyle = FormBorderStyle.FixedDialog, MinimizeBox = false, MaximizeBox = false,
+            ShowInTaskbar = false, Padding = new Padding(16)
+        };
+        var title = new Label { Text = $"Comando Xbox  ·  {name}", Dock = DockStyle.Top, Height = 42,
+            Font = new Font(Font.FontFamily,16,FontStyle.Bold), ForeColor = Color.Aquamarine };
+        var hint = new Label { Text = "Pressione o botão correspondente no controle USB.", Dock = DockStyle.Top, Height = 42 };
+        var cancel = ActionButton("Cancelar", () => prompt.Close());
+        cancel.Dock = DockStyle.Bottom;
+        prompt.Controls.AddRange([hint,title,cancel]);
+        prompt.CancelButton = cancel;
+        capturePrompt = prompt;
+        try { prompt.ShowDialog(this); }
+        finally
+        {
+            capturePrompt = null;
+            if (captureRow >= 0) note.Text = "Captura cancelada.";
+            captureRow = -1;
+            mappingPad.SelectSlot(-1);
+        }
     }
 
     private static Button ActionButton(string title, Action action)
@@ -313,6 +343,7 @@ internal sealed class Form1 : Form
             {
                 captureRow = -1;
                 if (calibration.HasValue) ResetCalibration();
+                capturePrompt?.Close();
                 if (wasConnected) note.Text = "Controle desconectado. Aguardando reconexão.";
                 StopOutput();
             }
@@ -333,6 +364,7 @@ internal sealed class Form1 : Form
                     {
                         int slot = captureRow;
                         captureRow = -1;
+                        capturePrompt?.Close();
                         Safe(() =>
                         {
                             var candidate = profile.Bind(slot, pressed);
@@ -349,6 +381,7 @@ internal sealed class Form1 : Form
 
             var mapped = profile.Map(raw);
             controller.Display(mapped);
+            mappingPad.Display(mapped);
             if (virtualRequested && input.Connected)
             {
                 if (output is null)

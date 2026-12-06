@@ -5,91 +5,161 @@ namespace GamepadBridge;
 
 internal sealed class ControllerView : Control
 {
+    // Coordinates on the reference photograph. Project() also places the hit targets.
+    private record Target(int X, int Y, int W, int H, string Name, int Mask);
+    private static readonly Target[] Targets =
+    [
+        new(1458,861,130,126,"A",4096), new(1576,737,128,126,"B",8192),
+        new(1336,737,128,126,"X",16384), new(1458,622,128,126,"Y",32768),
+        new(563,432,330,82,"LB",256), new(1437,432,330,82,"RB",512),
+        new(873,737,84,86,"Voltar",32), new(1129,737,84,86,"Iniciar",16),
+        new(543,743,221,223,"L3",64), new(1234,1010,221,223,"R3",128),
+        new(569,330,218,96,"LT",0), new(1431,330,218,96,"RT",0)
+    ];
+    private static readonly Lazy<Bitmap> Face = new(RenderFace);
     private Pad state = new(0,0,0,0,0,0,0);
-    private readonly Font labelFont = new("Segoe UI", 10, FontStyle.Bold);
+    private int hover = -1;
+    private int selected = -1;
+    public event Action<int>? Picked;
+
     public ControllerView()
     {
         DoubleBuffered = true;
+        ResizeRedraw = true;
+        AccessibleName = "Controle Xbox";
         BackColor = Color.FromArgb(26,35,45);
-        AccessibleName = "Visualização do controle mapeado";
     }
 
-    public void Display(Pad next)
+    // The upper edge recedes and the face is foreshortened toward the viewer.
+    private static PointF Project(float x,float y)
     {
-        if (next == state) return;
-        state = next;
-        Invalidate();
+        float depth = (y-400)/1250f;
+        return new(500+(x-1000)*(.45f+.045f*depth), 70+(y-400)*.36f);
     }
 
-    protected override void Dispose(bool disposing)
+    private static Bitmap RenderFace()
     {
-        if (disposing) labelFont.Dispose();
-        base.Dispose(disposing);
+        using var stream = typeof(ControllerView).Assembly.GetManifestResourceStream("controller.png")!;
+        using var source = new Bitmap(stream);
+        var result = new Bitmap(1000,550);
+        using var g = Graphics.FromImage(result);
+        // Scan the silhouette, retaining interior highlights and the opening between the grips.
+        for (int y=398; y<1630; y+=2)
+        {
+            int leftEdge=90, rightEdge=1910;
+            while(leftEdge<rightEdge && source.GetPixel(leftEdge,y).R>218) leftEdge+=2;
+            while(rightEdge>leftEdge && source.GetPixel(rightEdge,y).R>218) rightEdge-=2;
+            void Strip(int start,int end)
+            {
+                if(end<=start) return;
+                var left=Project(start,y);
+                var right=Project(end,y+2);
+                g.DrawImage(source,new RectangleF(left.X,left.Y,right.X-left.X,1.45f),
+                    new RectangleF(start,y,end-start,2),GraphicsUnit.Pixel);
+            }
+            if(y>1200 && source.GetPixel(1000,y).R>218)
+            {
+                int l=1000,r=1000;
+                while(l>leftEdge && source.GetPixel(l,y).R>218) l-=2;
+                while(r<rightEdge && source.GetPixel(r,y).R>218) r+=2;
+                Strip(leftEdge,l); Strip(r,rightEdge);
+            }
+            else if(y<440 && source.GetPixel(1000,y).R>218)
+            {
+                int l=1000,r=1000;
+                while(l>leftEdge && source.GetPixel(l,y).R>218) l-=2;
+                while(r<rightEdge && source.GetPixel(r,y).R>218) r+=2;
+                Strip(leftEdge,l); Strip(r,rightEdge);
+            }
+            else Strip(leftEdge,rightEdge);
+        }
+        return result;
     }
+
+    private float ScaleFactor => Math.Min(Width/1000f,Height/550f);
+    private RectangleF Area(Target t)
+    {
+        var a=Project(t.X-t.W/2,t.Y-t.H/2);
+        var b=Project(t.X+t.W/2,t.Y+t.H/2);
+        return RectangleF.FromLTRB(a.X,a.Y,b.X,b.Y);
+    }
+    private int Hit(Point p)
+    {
+        float s=ScaleFactor;
+        if (s<=0) return -1;
+        var local=new PointF((p.X-(Width-1000*s)/2)/s,(p.Y-(Height-550*s)/2)/s);
+        return Array.FindIndex(Targets,t=>Area(t).Contains(local));
+    }
+    protected override void OnMouseMove(MouseEventArgs e)
+    {
+        base.OnMouseMove(e);
+        int next=Picked is null ? -1 : Hit(e.Location);
+        Cursor=next>=0 ? Cursors.Hand : Cursors.Default;
+        if (hover!=next) { hover=next; Invalidate(); }
+    }
+    protected override void OnMouseLeave(EventArgs e) { base.OnMouseLeave(e); hover=-1; Invalidate(); }
+    protected override void OnMouseClick(MouseEventArgs e)
+    {
+        base.OnMouseClick(e);
+        int slot=Hit(e.Location);
+        if(e.Button==MouseButtons.Left && slot>=0) Picked?.Invoke(slot);
+    }
+    public void SelectSlot(int slot) { selected=slot; Invalidate(); }
+    public void Display(Pad next) { if(next!=state) { state=next; Invalidate(); } }
 
     protected override void OnPaint(PaintEventArgs e)
     {
         base.OnPaint(e);
-        var g = e.Graphics;
-        g.SmoothingMode = SmoothingMode.AntiAlias;
-        float scale = Math.Min(Width / 520f, Height / 265f);
-        g.TranslateTransform((Width - 520*scale)/2, (Height - 265*scale)/2);
-        g.ScaleTransform(scale, scale);
-        using var shell = new GraphicsPath();
-        shell.AddBezier(108,55, 75,60, 54,165, 52,207);
-        shell.AddBezier(52,207, 49,256, 83,258, 115,216);
-        shell.AddBezier(115,216, 147,169, 166,190, 200,185);
-        shell.AddLine(200,185,320,185);
-        shell.AddBezier(320,185, 354,190, 373,169, 405,216);
-        shell.AddBezier(405,216, 437,258, 471,256, 468,207);
-        shell.AddBezier(468,207, 466,165, 445,60, 412,55);
-        shell.AddBezier(412,55, 350,30, 332,61, 260,57);
-        shell.AddBezier(260,57, 188,61, 170,30, 108,55);
-        shell.CloseFigure();
-        using var paint = new LinearGradientBrush(new Point(0,45), new Point(0,245), Color.FromArgb(104,127,150), Color.FromArgb(48,62,83));
-        using var shadow = new SolidBrush(Color.FromArgb(65,0,0,0));
-        g.TranslateTransform(0,8);
-        g.FillPath(shadow,shell);
-        g.TranslateTransform(0,-8);
-        paint.InterpolationColors = new ColorBlend { Positions = [0f,.14f,.5f,.86f,1f],
-            Colors = [Color.FromArgb(167,188,203),Color.FromArgb(87,111,137),Color.FromArgb(56,75,99),Color.FromArgb(45,58,81),Color.FromArgb(25,33,49)] };
-        g.FillPath(paint,shell);
-        using var edge = new Pen(Color.FromArgb(145,169,187),2);
-        g.DrawPath(edge,shell);
-        using var active = new SolidBrush(Color.FromArgb(113,251,203));
-        using var well = new SolidBrush(Color.FromArgb(23,33,45));
-        using var format = new StringFormat { Alignment = StringAlignment.Center, LineAlignment = StringAlignment.Center };
-        void Key(int x,int y,int w,int h,string title,bool pressed,Color? ink = null)
+        var g=e.Graphics;
+        float s=ScaleFactor;
+        if(s<=0) return;
+        g.SmoothingMode=SmoothingMode.AntiAlias;
+        g.TranslateTransform((Width-1000*s)/2,(Height-550*s)/2);
+        g.ScaleTransform(s,s);
+        using var shadow=new SolidBrush(Color.FromArgb(80,0,0,0));
+        g.FillEllipse(shadow,125,452,750,52);
+        g.DrawImageUnscaled(Face.Value,0,0);
+        using var font=new Font("Segoe UI",16,FontStyle.Bold,GraphicsUnit.Pixel);
+        using var format=new StringFormat { Alignment=StringAlignment.Center,LineAlignment=StringAlignment.Center };
+        for(int i=0;i<Targets.Length;i++)
         {
-            var area = new Rectangle(x-w/2,y-h/2,w,h);
-            g.FillEllipse(shadow,area.X,area.Y+3,w,h);
-            using var cap = new LinearGradientBrush(area, pressed ? Color.White : Color.FromArgb(68,82,100),
-                pressed ? active.Color : well.Color,90f);
-            g.FillEllipse(cap,area);
-            using var rim = new Pen(pressed ? Color.Aquamarine : ink ?? Color.FromArgb(112,133,152),1.4f);
-            g.DrawEllipse(rim,area);
-            using var text = new SolidBrush(pressed ? Color.Black : ink ?? Color.WhiteSmoke);
-            g.DrawString(title,labelFont,text,area,format);
+            var t=Targets[i];
+            var r=Area(t);
+            bool shoulder=i is 4 or 5 or 10 or 11;
+            bool down=i switch { 10=>state.LT>0,11=>state.RT>0,_=>(state.Buttons&t.Mask)!=0 };
+            if(shoulder)
+            {
+                using var key=new GraphicsPath();
+                float h=r.Height;
+                key.AddArc(r.X,r.Y,h,h,90,180);
+                key.AddArc(r.Right-h,r.Y,h,h,270,180);
+                key.CloseFigure();
+                using var finish=new LinearGradientBrush(r,Color.FromArgb(91,99,110),Color.FromArgb(20,24,31),90);
+                g.FillPath(finish,key);
+                g.DrawPath(Pens.SlateGray,key);
+                g.DrawString(t.Name,font,Brushes.WhiteSmoke,r,format);
+            }
+            if(down || i==selected || i==hover)
+            {
+                var color=down ? Color.Aquamarine : Color.DeepSkyBlue;
+                using var glow=new SolidBrush(Color.FromArgb(65,color));
+                using var rim=new Pen(color,4);
+                g.FillEllipse(glow,r);
+                g.DrawEllipse(rim,r);
+            }
+            if(i is 8 or 9)
+            {
+                short x=i==8?state.LX:state.RX, y=i==8?state.LY:state.RY;
+                if(x!=0 || y!=0)
+                    g.FillEllipse(Brushes.Aquamarine,r.X+r.Width/2+x/32768f*30-6,r.Y+r.Height/2-y/32768f*25-6,12,12);
+            }
         }
-        bool On(int mask) => (state.Buttons & mask) != 0;
-        void Stick(int x,int y,short dx,short dy,int mask,string title)
-        {
-            g.FillEllipse(well,x-27,y-27,54,54);
-            int cx = x + (int)(dx/32768f*12), cy = y - (int)(dy/32768f*12);
-            g.DrawEllipse(edge,cx-16,cy-16,32,32);
-            Key(cx,cy,30,30,On(mask) ? title + "3" : title,On(mask) || dx != 0 || dy != 0);
-        }
-        Stick(136,102,state.LX,state.LY,64,"L");
-        Stick(322,148,state.RX,state.RY,128,"R");
-        Key(383,81,28,28,"Y",On(0x8000),Color.Gold);
-        Key(406,104,28,28,"B",On(0x2000),Color.Salmon);
-        Key(360,104,28,28,"X",On(0x4000),Color.LightSkyBlue);
-        Key(383,127,28,28,"A",On(0x1000),Color.LightGreen);
-        Key(200,128,24,24,"▲",On(1)); Key(200,168,24,24,"▼",On(2));
-        Key(180,148,24,24,"◀",On(4)); Key(220,148,24,24,"▶",On(8));
-        Key(234,94,40,25,"Voltar",On(32)); Key(286,94,46,25,"Iniciar",On(16));
-        Key(129,54,52,25,"LB",On(256)); Key(391,54,52,25,"RB",On(512));
-        Key(133,27,48,26,"LT",state.LT>0); Key(387,27,48,26,"RT",state.RT>0);
+        foreach(var (mask,x,y) in Directions)
+            if((state.Buttons&mask)!=0)
+            {
+                var p=Project(x,y);
+                g.FillEllipse(Brushes.Aquamarine,p.X-9,p.Y-9,18,18);
+            }
     }
+    private static readonly (int,int,int)[] Directions=[(1,763,935),(2,763,1100),(4,676,1015),(8,850,1015)];
 }
-

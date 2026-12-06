@@ -4,7 +4,7 @@ Teste do Gamepad Bridge
 2. Em Visão geral, pressione e solte cada botão físico, um de cada vez. A posição correspondente deve acender em verde-água e apagar ao soltar. Segure dois ao mesmo tempo e confira os dois destaques.
 3. Faça um círculo com cada analógico. O disco correto deve acompanhar o sentido do movimento e voltar ao centro. Pressione L3 e R3 com os analógicos em repouso para testar os cliques.
 4. Teste as quatro direções e as diagonais do direcional. Nas diagonais, duas setas devem acender. LT e RT devem acender separadamente.
-5. Em Mapeamento, clique em B e aperte o X físico. A pressão confirma e salva. Se o botão estava ocupado, as associações trocam de lugar. Clique em outro comando e use Esc para cancelar. Confira em Visão geral.
+5. Em Mapeamento, clique no B do desenho do controle. Na janela de captura, aperte o X físico. A pressão confirma e salva. Se o botão estava ocupado, as associações trocam de lugar. Clique em outro comando e use Esc para cancelar. Confira em Visão geral.
 6. Segure um botão e desconecte o USB. O destaque deve desaparecer. Reconecte, aguarde o nome reaparecer e teste novamente.
 7. Para verificar a persistência, saia pelo menu da bandeja, abra o atalho e confira se o mapeamento salvo continua ativo.
 
