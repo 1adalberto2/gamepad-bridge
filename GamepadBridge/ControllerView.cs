@@ -3,7 +3,7 @@ using GamepadBridge.Core;
 
 namespace GamepadBridge;
 
-internal sealed class ControllerView : Control
+internal sealed partial class ControllerView : Control
 {
     // Coordinates on the reference photograph. Project() also places the hit targets.
     private record Target(int X, int Y, int W, int H, string Name, int Mask);
@@ -88,6 +88,7 @@ internal sealed class ControllerView : Control
         float s=ScaleFactor;
         if (s<=0) return -1;
         var local=new PointF((p.X-(Width-1000*s)/2)/s,(p.Y-(Height-550*s)/2)/s);
+        if(model!=OutputModel.Xbox) return Array.FindIndex(SonyKeys,r=>r.Contains(Point.Round(local)));
         return Array.FindIndex(Targets,t=>Area(t).Contains(local));
     }
     protected override void OnMouseMove(MouseEventArgs e)
@@ -105,7 +106,7 @@ internal sealed class ControllerView : Control
         if(e.Button==MouseButtons.Left && slot>=0) Picked?.Invoke(slot);
     }
     public void SelectSlot(int slot) { selected=slot; Invalidate(); }
-    public void Display(Pad next) { if(next!=state) { state=next; Invalidate(); } }
+    public void Display(Pad next) { if(next!=state || changedAt!=0) { state=next; Invalidate(); } }
 
     protected override void OnPaint(PaintEventArgs e)
     {
@@ -118,6 +119,7 @@ internal sealed class ControllerView : Control
         g.ScaleTransform(s,s);
         using var shadow=new SolidBrush(Color.FromArgb(80,0,0,0));
         g.FillEllipse(shadow,125,452,750,52);
+        if(model!=OutputModel.Xbox) { PaintSony(g); PaintTransition(g); return; }
         g.DrawImageUnscaled(Face.Value,0,0);
         using var font=new Font("Segoe UI",16,FontStyle.Bold,GraphicsUnit.Pixel);
         using var format=new StringFormat { Alignment=StringAlignment.Center,LineAlignment=StringAlignment.Center };
@@ -160,6 +162,15 @@ internal sealed class ControllerView : Control
                 var p=Project(x,y);
                 g.FillEllipse(Brushes.Aquamarine,p.X-9,p.Y-9,18,18);
             }
+        PaintTransition(g);
+    }
+    private void PaintTransition(Graphics g)
+    {
+        if(changedAt==0) return;
+        long elapsed=Environment.TickCount64-changedAt;
+        if(elapsed>=140) { changedAt=0; return; }
+        using var veil=new SolidBrush(Color.FromArgb((int)(110*(140-elapsed)/140),BackColor));
+        g.FillRectangle(veil,0,0,1000,550);
     }
     private static readonly (int,int,int)[] Directions=[(1,763,935),(2,763,1100),(4,676,1015),(8,850,1015)];
 }

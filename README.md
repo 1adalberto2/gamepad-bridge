@@ -5,7 +5,7 @@ Diagnóstico e mapeamento para o controle USB DragonRise/Microntek (VID `0079`, 
 ## Uso
 
 - Abra o atalho **Gamepad Bridge**. A janela mostra eixos, botões pressionados, POV e valores mapeados em tempo real. Os índices começam em zero. O POV usa bits hexadecimais 1 (cima), 2 (direita), 4 (baixo) e 8 (esquerda).
-- Em **Mapeamento**, clique no comando Xbox e pressione o botão físico desejado. A associação é salva imediatamente. Se já estiver em uso, os dois comandos trocam de botão. Esc cancela a captura.
+- Em **Mapeamento**, clique no comando do modelo escolhido e pressione o botão físico desejado. A associação é salva imediatamente. Se já estiver em uso, os dois comandos trocam de botão. Esc cancela a captura.
 - Com os analógicos em repouso, clique em **Calibrar eixos**. Gire os dois analógicos até os limites e conclua. Os índices, a inversão e a zona morta também podem ser editados.
 - O perfil ativo e os logs ficam em `%LOCALAPPDATA%\Gamepad Bridge`. Importe e exporte perfis JSON pela janela. Fechar a janela envia o programa para a bandeja. Use **Sair** no menu do ícone para encerrar. A inicialização na bandeja é opcional.
 - Quando o controle desconecta, os valores voltam ao neutro e o app passa a procurar o dispositivo novamente. Com vários controles do mesmo VID/PID, o app abre o primeiro que o SDL listar.
@@ -14,20 +14,30 @@ Diagnóstico e mapeamento para o controle USB DragonRise/Microntek (VID `0079`, 
 
 Use Windows x64, PowerShell e o SDK .NET 10. Execute `.\build.ps1 -Publish` para compilar, rodar os testes e publicar a pasta autossuficiente `publish\`. Execute `.\install.ps1` para publicar, copiar a pasta para `%LOCALAPPDATA%\Programs\Gamepad Bridge` e criar o atalho. O script baixa SDL 3.4.22 e HIDMaestro 2.4.2 das páginas oficiais e verifica os SHA-256 fixados no build.
 
-## Saída Xbox 360 experimental
+## Modelos de saída
 
-O adaptador usa o perfil `xbox-360-wired` do HIDMaestro 2.4.2 com USB/IP explícito. A opção fica desligada por padrão e exige um transporte USB/IP já disponível, além das permissões necessárias para criar o dispositivo. O app evita o backend UMDF2 com certificado autoassinado. ViGEmBus foi avaliado e está em fim de vida. A leitura nativa funciona em conta padrão com o SDL3. HidSharp não foi necessário.
+Na **Visão geral**, escolha o modelo. Em **Dispositivos**, ative a saída virtual. A criação exige o transporte USB/IP instalado e execução como administrador. A preferência fica em `output-model.txt`, separada do JSON de mapeamento. Os quatro comandos de face mantêm as posições sul, leste, oeste e norte. O mesmo botão físico associado a A no Xbox passa a representar cruz no PlayStation.
 
-Marque **Saída Xbox 360 (USB/IP)** para ativá-la na sessão atual. O app neutraliza e remove o controle virtual ao desligar a saída ou perder a entrada USB. Ao reconectar com a opção ativa, solicita um novo controle virtual. O filtro VID/PID evita realimentar a saída como entrada do bridge.
+| Modelo | Perfil HIDMaestro 2.4.2 | VID:PID |
+|---|---|---|
+| Xbox 360 | `xbox-360-wired` | 045E:028E |
+| DualShock 4 v2 | `dualshock-4-v2` | 054C:09CC |
+| DualSense | `dualsense` | 054C:0CE6 |
 
-Para evitar comandos duplicados em jogos que aceitam HID/DirectInput e XInput, selecione apenas o Xbox virtual no jogo e desative outras camadas de conversão daquele jogo. O HID físico permanece visível. Se o jogo aceita o DragonRise diretamente, use-o com a saída virtual desligada.
+A troca envia o estado neutro, libera o dispositivo anterior e cria a saída selecionada. A reconexão reutiliza o modelo escolhido e a entrada SDL continua filtrada pelo VID/PID físico. O bridge envia botões, POV, sticks e gatilhos. LT/RT físicos são digitais. Sensores de movimento, toque, áudio, háptica, gatilhos adaptativos e retorno de vibração não são funcionalidades oferecidas pelo bridge.
+
+Os símbolos dependem do suporte nativo e das configurações de cada jogo. Para testar PlayStation nativo, selecione só a saída Sony no jogo e confira se o Steam Input está fazendo outra conversão para Xbox. O Xbox 360 atende jogos exclusivos de XInput.
+
+**Expansão futura.** A ferramenta oficial da versão 2.4.2 resolve `dualshock-3` e `xbox-series-xs` em USB/IP. Ativá-los requer validar a criação, os relatórios de entrada, a identificação em jogos e o layout específico. Esses dois modelos não aparecem no seletor desta versão.
 
 ## Validação
 
 - Os testes xUnit usam dados simulados para escala, zona morta, inversão, botão/gatilho/POV, neutralização e perfil JSON.
 - No Windows x64, o executável abriu o controle físico `0079:0006` e leu 4 eixos, 12 botões e 1 POV em repouso. O Windows informa revisão USB `0107`; o SDL nesta máquina devolveu zero para a versão.
 - Para repetir a leitura física, rode `Start-Process .\publish\GamepadBridge.exe -ArgumentList '--probe probe.json' -Wait -PassThru`. A sondagem grava cerca de dois segundos de amostras, o último estado e a quantidade de estados distintos.
-- Os testes físicos de movimento e reconexão continuam pendentes, assim como a confirmação da saída XInput em um jogo. O ambiente de desenvolvimento não tinha o transporte USB/IP do HIDMaestro.
+- Em teste real via USB/IP, a sequência Xbox 360 → DualShock 4 → DualSense → Xbox 360 criou e removeu cada dispositivo. O Windows informou os respectivos VID/PID com status OK e o log da Steam registrou Xbox 360 Controller, PS4 Controller e DualSense Wireless Controller. Os testes xUnit verificam a codificação de estados mapeados e neutros nos três perfis oficiais. Testes exaustivos de desconexão física e recursos específicos de cada jogo continuam pendentes.
+
+- Red Dead Redemption 2 foi iniciado com a saída DualShock 4 e a entrada USB física. O usuário confirmou cruz e círculo no menu de pausa. O DualSense foi reconhecido pelo Windows e pela Steam, e aguarda validação de símbolos em jogo.
 
 ## Dependências
 

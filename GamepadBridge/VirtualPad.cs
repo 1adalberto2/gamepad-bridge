@@ -17,8 +17,10 @@ internal sealed class VirtualPad : IDisposable
         (0x0010, HMButton.Start), (0x0040, HMButton.LeftStick), (0x0080, HMButton.RightStick)
     ];
 
-    public VirtualPad()
+    private readonly OutputModel model;
+    public VirtualPad(OutputModel model)
     {
+        this.model = model;
         if (!HMContext.IsUsbipBackendAvailable)
             throw new InvalidOperationException("Saída indisponível. O transporte USB/IP do HIDMaestro não está instalado.");
 
@@ -26,7 +28,7 @@ internal sealed class VirtualPad : IDisposable
         try
         {
             context.LoadDefaultProfiles();
-            profile = context.GetProfile("xbox-360-wired") ?? throw new InvalidOperationException("Perfil Xbox ausente.");
+            profile = context.GetProfile(model.Id) ?? throw new InvalidOperationException($"Perfil {model.Id} ausente.");
             controller = context.CreateController(profile, "gamepad-bridge", HMBackend.Usbip);
         }
         catch
@@ -34,13 +36,21 @@ internal sealed class VirtualPad : IDisposable
             context.Dispose();
             throw;
         }
-        Program.Log("Saída Xbox 360 criada via USB/IP");
+        Program.Log($"Saída {model.Name} criada via USB/IP");
     }
 
     public void Send(Pad pad)
     {
         if (last == pad) return;
+        controller.SubmitState(Encode(profile,pad));
+        last = pad;
+    }
+
+    internal static HMGamepadState Encode(HMProfile profile, Pad pad)
+    {
         var buttons = HMButton.None;
+        if(pad.LT>0) buttons |= HMButton.LeftTriggerClick;
+        if(pad.RT>0) buttons |= HMButton.RightTriggerClick;
         foreach (var (mask, button) in Buttons)
             if ((pad.Buttons & mask) != 0) buttons |= button;
 
@@ -52,14 +62,13 @@ internal sealed class VirtualPad : IDisposable
         };
         static float Unit(short value) => 0.5f + value / (value < 0 ? 65536f : 65534f);
         // The HIDMaestro standard stick inputs use the Windows HID Y convention (+Y down).
-        controller.SubmitState(new HMGamepadState
+        return new HMGamepadState
         {
             Buttons = buttons,
             Hat = hat,
             Axes = HMGamepadStateHelpers.StandardAxes(profile, Unit(pad.LX), 1 - Unit(pad.LY),
                 Unit(pad.RX), 1 - Unit(pad.RY), pad.LT / 255f, pad.RT / 255f)
-        });
-        last = pad;
+        };
     }
 
     public void Dispose()
@@ -70,6 +79,6 @@ internal sealed class VirtualPad : IDisposable
             try { controller.Dispose(); }
             finally { context.Dispose(); }
         }
-        Program.Log("Saída Xbox 360 encerrada");
+        Program.Log($"Saída {model.Name} encerrada");
     }
 }
