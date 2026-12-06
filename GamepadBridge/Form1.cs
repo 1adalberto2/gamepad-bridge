@@ -9,6 +9,7 @@ internal sealed class Form1 : Form
     private static readonly string SlotNames = "A,B,X,Y,LB,RB,Voltar,Iniciar,L3,R3,LT,RT";
     private static readonly string ProfilePath = Path.Combine(Program.Data, "dragonrise.json");
     private const string RunKey = @"Software\Microsoft\Windows\CurrentVersion\Run";
+    private readonly ControllerView controller = new() { Width = 640, Height = 300 };
     private readonly Sdl input;
     private readonly NotifyIcon tray;
     private readonly System.Windows.Forms.Timer timer = new() { Interval = 16 };
@@ -44,10 +45,21 @@ internal sealed class Form1 : Form
             Dock = DockStyle.Fill, FlowDirection = FlowDirection.TopDown,
             WrapContents = false, AutoScroll = true, Padding = new Padding(15)
         };
-        Controls.Add(layout);
-        layout.Controls.Add(new Label { Text = "Gamepad Bridge", Font = new("Segoe UI", 22, FontStyle.Bold), AutoSize = true });
-        layout.Controls.Add(status);
-        layout.Controls.Add(live);
+        var tabs = new TabControl { Dock = DockStyle.Fill, Padding = new Point(20,7) };
+        var monitor = new TabPage("Controle") { BackColor = BackColor, ForeColor = ForeColor };
+        var settings = new TabPage("Mapeamento") { BackColor = BackColor, ForeColor = ForeColor };
+        tabs.TabPages.AddRange([monitor, settings]);
+        Controls.Add(tabs);
+        var dashboard = new FlowLayoutPanel { Dock = DockStyle.Fill, FlowDirection = FlowDirection.TopDown, WrapContents = false, AutoScroll = true, Padding = new Padding(16) };
+        monitor.Controls.Add(dashboard);
+        settings.Controls.Add(layout);
+        Icon = Icon.ExtractAssociatedIcon(Application.ExecutablePath);
+        dashboard.Controls.Add(new Label { Text = "Gamepad Bridge", Font = new("Segoe UI", 22, FontStyle.Bold), AutoSize = true });
+        dashboard.Controls.Add(status);
+        dashboard.Controls.Add(controller);
+        dashboard.SizeChanged += (_, _) => controller.Width = Math.Max(240, dashboard.ClientSize.Width - 56);
+        dashboard.Controls.Add(live);
+        dashboard.Controls.Add(ActionButton("Roteiro de teste", () => Safe(() => Process.Start(new ProcessStartInfo(Path.Combine(AppContext.BaseDirectory, "TESTE.txt")) { UseShellExecute = true }))));
         layout.Controls.Add(Configure(axes, 640, 135, "Eixo", "Índice", "Mínimo", "Centro", "Máximo", "Zona morta", "Inverter"));
         layout.Controls.Add(Configure(buttons, 640, 210, "Xbox", "Botão SDL (−1 desativa)"));
         var actions = new FlowLayoutPanel { AutoSize = true, WrapContents = false };
@@ -57,7 +69,7 @@ internal sealed class Form1 : Form
             ActionButton("Logs", OpenLogs)]);
         layout.Controls.Add(actions);
         layout.Controls.Add(note);
-        layout.Controls.Add(virtualBox);
+        dashboard.Controls.Add(virtualBox);
         virtualBox.CheckedChanged += ToggleVirtual;
 
         using var key = Registry.CurrentUser.OpenSubKey(RunKey);
@@ -69,12 +81,12 @@ internal sealed class Form1 : Form
             if (startup.Checked) writable.SetValue("GamepadBridge", $"\"{Application.ExecutablePath}\" --tray");
             else writable.DeleteValue("GamepadBridge", throwOnMissingValue: false);
         });
-        layout.Controls.Add(startup);
+        dashboard.Controls.Add(startup);
 
         var menu = new ContextMenuStrip();
         menu.Items.Add("Abrir", null, (_, _) => RestoreWindow());
         menu.Items.Add("Sair", null, (_, _) => { closing = true; Close(); });
-        tray = new NotifyIcon { Icon = SystemIcons.Application, Text = Text, Visible = true, ContextMenuStrip = menu };
+        tray = new NotifyIcon { Icon = Icon, Text = Text, Visible = true, ContextMenuStrip = menu };
         tray.DoubleClick += (_, _) => RestoreWindow();
         FormClosing += (_, e) =>
         {
@@ -269,6 +281,7 @@ internal sealed class Form1 : Form
             }
 
             var mapped = profile.Map(raw);
+            controller.Display(mapped);
             if (virtualRequested && input.Connected)
             {
                 if (output is null)
@@ -339,6 +352,8 @@ internal sealed class Form1 : Form
     private void Report(Exception ex)
     {
         note.Text = ex.Message;
+        if (Visible) MessageBox.Show(this, ex.Message, Text, MessageBoxButtons.OK, MessageBoxIcon.Information);
         Program.Log(ex.ToString());
     }
 }
+

@@ -1,5 +1,6 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup>
+    <ApplicationIcon>gamepad.ico</ApplicationIcon>
     <OutputType>WinExe</OutputType>
     <TargetFramework>net10.0-windows</TargetFramework>
     <Nullable>enable</Nullable>
@@ -8,6 +9,7 @@
     <PlatformTarget>x64</PlatformTarget>
   </PropertyGroup>
   <ItemGroup>
+    <Content Include="..\TESTE.txt" Link="TESTE.txt" CopyToOutputDirectory="PreserveNewest" />
     <ProjectReference Include="..\GamepadBridge.Core\GamepadBridge.Core.csproj" />
     <Reference Include="HIDMaestro.Core" HintPath="..\.deps\hm\HIDMaestro.Core.dll" />
     <Reference Include="Microsoft.Windows.SDK.NET" HintPath="..\.deps\hm\HIDMaestroTest\Microsoft.Windows.SDK.NET.dll" />
@@ -18,3 +20,4 @@
     <Content Include="..\.deps\hm\THIRD-PARTY-NOTICES.txt" Link="HIDMaestro-THIRD-PARTY-NOTICES.txt" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 </Project>
+
