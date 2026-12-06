@@ -31,6 +31,7 @@ internal sealed class Sdl : IDisposable
         {
             Close();
             Changed?.Invoke("Controle desconectado");
+            return Raw.Neutral;
         }
 
         if (!Connected && Environment.TickCount64 >= nextScan)

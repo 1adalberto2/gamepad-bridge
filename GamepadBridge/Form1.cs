@@ -271,7 +271,11 @@ internal sealed class Form1 : Form
             var mapped = profile.Map(raw);
             if (virtualRequested && input.Connected)
             {
-                output ??= new VirtualPad();
+                if (output is null)
+                {
+                    output = new VirtualPad();
+                    note.Text = "Saída Xbox 360 ativa.";
+                }
                 output.Send(mapped);
             }
 
