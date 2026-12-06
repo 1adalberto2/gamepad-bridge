@@ -1,0 +1,340 @@
+using GamepadBridge.Core;
+using Microsoft.Win32;
+using System.Diagnostics;
+
+namespace GamepadBridge;
+
+internal sealed class Form1 : Form
+{
+    private static readonly string SlotNames = "A,B,X,Y,LB,RB,Voltar,Iniciar,L3,R3,LT,RT";
+    private static readonly string ProfilePath = Path.Combine(Program.Data, "dragonrise.json");
+    private const string RunKey = @"Software\Microsoft\Windows\CurrentVersion\Run";
+    private readonly Sdl input;
+    private readonly NotifyIcon tray;
+    private readonly System.Windows.Forms.Timer timer = new() { Interval = 16 };
+    private readonly Label status = new() { AutoSize = true };
+    private readonly Label live = new() { AutoSize = true, Font = new("Consolas", 11) };
+    private readonly Label note = new() { AutoSize = true };
+    private readonly DataGridView axes = new();
+    private readonly DataGridView buttons = new();
+    private readonly Button calibrate = new() { Text = "Calibrar eixos", AutoSize = true };
+    private readonly Button capture = new() { Text = "Capturar botão", AutoSize = true };
+    private Profile profile = Profile.Default();
+    private Raw raw = Raw.Neutral;
+    private bool closing;
+    private int captureRow = -1;
+    private bool[] previous = [];
+    private (int[] Min, int[] Center, int[] Max)? calibration;
+    private bool virtualRequested;
+    private VirtualPad? output;
+    private readonly CheckBox virtualBox = new() { Text = "Saída Xbox 360 (USB/IP)", AutoSize = true };
+
+    public Form1(Sdl input)
+    {
+        this.input = input;
+        Text = "Gamepad Bridge";
+        Font = new("Segoe UI", 10);
+        BackColor = Color.FromArgb(23, 26, 32);
+        ForeColor = Color.Gainsboro;
+        MinimumSize = new(690, 640);
+        Size = new(790, 700);
+        StartPosition = FormStartPosition.CenterScreen;
+        var layout = new FlowLayoutPanel
+        {
+            Dock = DockStyle.Fill, FlowDirection = FlowDirection.TopDown,
+            WrapContents = false, AutoScroll = true, Padding = new Padding(15)
+        };
+        Controls.Add(layout);
+        layout.Controls.Add(new Label { Text = "Gamepad Bridge", Font = new("Segoe UI", 22, FontStyle.Bold), AutoSize = true });
+        layout.Controls.Add(status);
+        layout.Controls.Add(live);
+        layout.Controls.Add(Configure(axes, 640, 135, "Eixo", "Índice", "Mínimo", "Centro", "Máximo", "Zona morta", "Inverter"));
+        layout.Controls.Add(Configure(buttons, 640, 210, "Xbox", "Botão SDL (−1 desativa)"));
+        var actions = new FlowLayoutPanel { AutoSize = true, WrapContents = false };
+        actions.Controls.AddRange([calibrate, capture,
+            ActionButton("Salvar perfil", () => Apply(save: true)),
+            ActionButton("Importar", Import), ActionButton("Exportar", Export),
+            ActionButton("Logs", OpenLogs)]);
+        layout.Controls.Add(actions);
+        layout.Controls.Add(note);
+        layout.Controls.Add(virtualBox);
+        virtualBox.CheckedChanged += ToggleVirtual;
+
+        using var key = Registry.CurrentUser.OpenSubKey(RunKey);
+        var startup = new CheckBox { Text = "Iniciar com o Windows na bandeja", AutoSize = true,
+            Checked = key?.GetValue("GamepadBridge") is string };
+        startup.CheckedChanged += (_, _) => Safe(() =>
+        {
+            using var writable = Registry.CurrentUser.CreateSubKey(RunKey);
+            if (startup.Checked) writable.SetValue("GamepadBridge", $"\"{Application.ExecutablePath}\" --tray");
+            else writable.DeleteValue("GamepadBridge", throwOnMissingValue: false);
+        });
+        layout.Controls.Add(startup);
+
+        var menu = new ContextMenuStrip();
+        menu.Items.Add("Abrir", null, (_, _) => RestoreWindow());
+        menu.Items.Add("Sair", null, (_, _) => { closing = true; Close(); });
+        tray = new NotifyIcon { Icon = SystemIcons.Application, Text = Text, Visible = true, ContextMenuStrip = menu };
+        tray.DoubleClick += (_, _) => RestoreWindow();
+        FormClosing += (_, e) =>
+        {
+            if (!closing && e.CloseReason == CloseReason.UserClosing)
+            {
+                e.Cancel = true;
+                Hide();
+            }
+        };
+        FormClosed += (_, _) =>
+        {
+            timer.Dispose();
+            StopOutput();
+            tray.Dispose();
+            menu.Dispose();
+        };
+        if (Environment.GetCommandLineArgs().Contains("--tray"))
+            Shown += (_, _) => BeginInvoke(Hide);
+
+        if (File.Exists(ProfilePath)) Safe(() => profile = Profile.Load(ProfilePath));
+        Populate();
+        capture.Click += (_, _) =>
+        {
+            if (!input.Connected || buttons.CurrentCell is null) return;
+            captureRow = buttons.CurrentCell.RowIndex;
+            previous = (bool[])raw.Buttons.Clone();
+            note.Text = $"Pressione o botão físico para {buttons.Rows[captureRow].Cells[0].Value}.";
+        };
+        calibrate.Click += (_, _) => Safe(Calibrate);
+        input.Changed += Program.Log;
+        timer.Tick += (_, _) => TickInput();
+        timer.Start();
+        Program.Log("Gamepad Bridge iniciado");
+    }
+
+    private static Button ActionButton(string title, Action action)
+    {
+        var button = new Button { Text = title, AutoSize = true };
+        button.Click += (_, _) => action();
+        return button;
+    }
+
+    private static DataGridView Configure(DataGridView grid, int width, int height, params string[] columns)
+    {
+        grid.Size = new(width, height);
+        grid.BackgroundColor = Color.FromArgb(34, 39, 48);
+        grid.ForeColor = Color.Black;
+        grid.RowHeadersVisible = false;
+        grid.AllowUserToAddRows = false;
+        grid.AllowUserToDeleteRows = false;
+        grid.AutoSizeColumnsMode = DataGridViewAutoSizeColumnsMode.Fill;
+        foreach (string column in columns)
+        {
+            if (column == "Inverter") grid.Columns.Add(new DataGridViewCheckBoxColumn { HeaderText = column });
+            else grid.Columns.Add(column, column);
+            grid.Columns[^1].SortMode = DataGridViewColumnSortMode.NotSortable;
+        }
+        grid.Columns[0].ReadOnly = true;
+        return grid;
+    }
+
+    private void Populate()
+    {
+        axes.Rows.Clear();
+        buttons.Rows.Clear();
+        string[] names = ["LX", "LY", "RX", "RY"];
+        for (int i = 0; i < names.Length; i++)
+        {
+            Axis axis = profile.Axes[i];
+            axes.Rows.Add(names[i], axis.Index, axis.Min, axis.Center, axis.Max, axis.DeadZone, axis.Invert);
+        }
+        var slots = SlotNames.Split(',');
+        for (int i = 0; i < slots.Length; i++)
+            buttons.Rows.Add(slots[i], profile.Buttons[i]);
+    }
+
+    private static int Number(DataGridViewRow row, int index)
+    {
+        if (!int.TryParse(Convert.ToString(row.Cells[index].Value), out int number))
+            throw new InvalidDataException("Preencha os campos numéricos da tabela.");
+        return number;
+    }
+
+    private Profile ReadEditor()
+    {
+        axes.EndEdit();
+        buttons.EndEdit();
+        var candidate = new Profile(
+            axes.Rows.Cast<DataGridViewRow>().Select(row =>
+                new Axis(Number(row, 1), Number(row, 2), Number(row, 3), Number(row, 4), Number(row, 5),
+                    row.Cells[6].Value is true)).ToArray(),
+            buttons.Rows.Cast<DataGridViewRow>().Select(row => Number(row, 1)).ToArray());
+        if (!candidate.Valid) throw new InvalidDataException("Confira os limites dos eixos e os botões repetidos.");
+        return candidate;
+    }
+
+    private void Apply(bool save) => Safe(() =>
+    {
+        var candidate = ReadEditor();
+        if (save) candidate.Save(ProfilePath);
+        profile = candidate;
+        note.Text = "Perfil salvo.";
+        Program.Log("Perfil aplicado");
+    });
+
+    private void Import() => Safe(() =>
+    {
+        using var picker = new OpenFileDialog { Filter = "Perfil JSON|*.json" };
+        if (picker.ShowDialog(this) != DialogResult.OK) return;
+        var candidate = Profile.Load(picker.FileName);
+        candidate.Save(ProfilePath);
+        profile = candidate;
+        Populate();
+        note.Text = "Perfil importado.";
+    });
+
+    private void Export() => Safe(() =>
+    {
+        using var picker = new SaveFileDialog { Filter = "Perfil JSON|*.json", FileName = "dragonrise.json" };
+        if (picker.ShowDialog(this) == DialogResult.OK) ReadEditor().Save(picker.FileName);
+    });
+
+    private void Calibrate()
+    {
+        if (!input.Connected) throw new InvalidOperationException("Conecte o controle primeiro.");
+        if (calibration is not { } range)
+        {
+            var center = raw.Axes.Select(value => (int)value).ToArray();
+            calibration = ((int[])center.Clone(), center, (int[])center.Clone());
+            calibrate.Text = "Concluir calibração";
+            note.Text = "Gire os dois analógicos até os limites e clique em Concluir calibração.";
+            return;
+        }
+
+        var candidate = ReadEditor();
+        for (int i = 0; i < candidate.Axes.Length; i++)
+        {
+            var axis = candidate.Axes[i];
+            if ((uint)axis.Index >= range.Center.Length) throw new InvalidDataException("Índice de eixo indisponível.");
+            int j = axis.Index;
+            var calibrated = axis with { Min = range.Min[j], Center = range.Center[j], Max = range.Max[j] };
+            if (!calibrated.Valid) throw new InvalidDataException("Mova todos os eixos configurados até os dois extremos.");
+            candidate.Axes[i] = calibrated;
+        }
+        candidate.Save(ProfilePath);
+        profile = candidate;
+        Populate();
+        ResetCalibration();
+        note.Text = "Calibração salva.";
+    }
+
+    private void ResetCalibration()
+    {
+        calibration = null;
+        calibrate.Text = "Calibrar eixos";
+    }
+
+    private void TickInput()
+    {
+        try
+        {
+            bool wasConnected = input.Connected;
+            raw = input.Poll();
+            if (!input.Connected)
+            {
+                captureRow = -1;
+                if (calibration.HasValue) ResetCalibration();
+                if (wasConnected) note.Text = "Controle desconectado. Aguardando reconexão.";
+                StopOutput();
+            }
+            else
+            {
+                if (calibration is { } range && range.Center.Length == raw.Axes.Length)
+                    for (int i = 0; i < raw.Axes.Length; i++)
+                    {
+                        range.Min[i] = Math.Min(range.Min[i], raw.Axes[i]);
+                        range.Max[i] = Math.Max(range.Max[i], raw.Axes[i]);
+                    }
+                if (captureRow >= 0 && previous.Length == raw.Buttons.Length)
+                {
+                    int pressed = -1;
+                    for (int i = 0; i < raw.Buttons.Length; i++)
+                        if (raw.Buttons[i] && !previous[i]) { pressed = i; break; }
+                    if (pressed >= 0)
+                    {
+                        buttons.Rows[captureRow].Cells[1].Value = pressed;
+                        captureRow = -1;
+                        note.Text = "Botão capturado. Salve o perfil para aplicar.";
+                    }
+                }
+                previous = raw.Buttons;
+            }
+
+            var mapped = profile.Map(raw);
+            if (virtualRequested && input.Connected)
+            {
+                output ??= new VirtualPad();
+                output.Send(mapped);
+            }
+
+            if (!Visible) return;
+            status.Text = input.Description;
+            live.Text = $"Eixos ({raw.Axes.Length})  {string.Join("  ", raw.Axes.Select((a, i) => $"{i}={a,6}"))}\n" +
+                $"Botões ({raw.Buttons.Length})  {string.Join(", ", Enumerable.Range(0, raw.Buttons.Length).Where(i => raw.Buttons[i]))}  |  POV ({input.HatCount})  {raw.Hat:X}\n" +
+                $"Mapeado  {mapped.LX,6} {mapped.LY,6} {mapped.RX,6} {mapped.RY,6}  |  {mapped.Buttons:X4}  LT {mapped.LT}  RT {mapped.RT}";
+        }
+        catch (Exception ex)
+        {
+            if (!virtualRequested) timer.Stop();
+            virtualBox.Checked = false;
+            Report(ex);
+        }
+    }
+
+    private void ToggleVirtual(object? sender, EventArgs args)
+    {
+        if (!virtualBox.Checked)
+        {
+            virtualRequested = false;
+            StopOutput();
+            return;
+        }
+        if (MessageBox.Show(this, "Use apenas a entrada Xbox no jogo e desative outras camadas de conversão para evitar comandos duplicados. Ativar a saída virtual?", Text,
+            MessageBoxButtons.YesNo, MessageBoxIcon.Question) != DialogResult.Yes)
+        {
+            virtualBox.Checked = false;
+            return;
+        }
+        virtualRequested = true;
+    }
+
+    private void StopOutput()
+    {
+        var active = output;
+        output = null;
+        if (active is not null) Safe(active.Dispose);
+    }
+
+    private void RestoreWindow()
+    {
+        Show();
+        WindowState = FormWindowState.Normal;
+        Activate();
+    }
+
+    private void OpenLogs() => Safe(() =>
+    {
+        Program.Log("Pasta de dados aberta");
+        Process.Start(new ProcessStartInfo(Program.Data) { UseShellExecute = true });
+    });
+
+    private void Safe(Action action)
+    {
+        try { action(); }
+        catch (Exception ex) { Report(ex); }
+    }
+
+    private void Report(Exception ex)
+    {
+        note.Text = ex.Message;
+        Program.Log(ex.ToString());
+    }
+}
