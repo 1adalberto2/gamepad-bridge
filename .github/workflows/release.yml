@@ -1,5 +1,6 @@
 name: Distribuição Windows
 on:
+  workflow_dispatch:
   push:
     tags: ['v*']
 permissions:
@@ -16,8 +17,29 @@ jobs:
         shell: pwsh
         env:
           RELEASE_TAG: ${{ github.ref_name }}
-        run: ./GamepadBridge/scripts/build-release.ps1 -Tag $env:RELEASE_TAG
+        run: |
+          if ($env:GITHUB_REF_TYPE -eq 'tag') {
+            ./GamepadBridge/scripts/build-release.ps1 -Tag $env:RELEASE_TAG
+          } else {
+            ./GamepadBridge/scripts/build-release.ps1
+          }
+      - name: Testar instalação e desinstalação no Windows descartável
+        shell: pwsh
+        run: |
+          $target = Join-Path $env:RUNNER_TEMP 'Gamepad Bridge'
+          $setup = (Resolve-Path dist/GamepadBridge-Setup.exe).Path
+          $argsSetup = "/VERYSILENT /SUPPRESSMSGBOXES /NORESTART /DIR=`"$target`" /TASKS=`"desktopicon,startmenu,!usbip,!autostart`""
+          foreach ($pass in 1..2) {
+            $p = Start-Process $setup -ArgumentList $argsSetup -PassThru -Wait
+            if ($p.ExitCode) { throw "Instalação falhou ($($p.ExitCode))" }
+          }
+          $report = Join-Path $env:RUNNER_TEMP 'probe.json'
+          $p = Start-Process "$target/GamepadBridge.exe" -ArgumentList "--probe `"$report`"" -PassThru -Wait
+          if ($p.ExitCode -notin 0,1 -or !(Test-Path $report)) { throw 'Diagnóstico indisponível' }
+          $p = Start-Process "$target/unins000.exe" -ArgumentList '/VERYSILENT /NORESTART' -PassThru -Wait
+          if ($p.ExitCode -or (Test-Path "$target/GamepadBridge.exe")) { throw 'Desinstalação incompleta' }
       - name: Publicar instalador verificado
+        if: github.ref_type == 'tag'
         shell: pwsh
         env:
           GH_TOKEN: ${{ github.token }}
