@@ -1,4 +1,4 @@
-﻿<Project Sdk="Microsoft.NET.Sdk">
+<Project Sdk="Microsoft.NET.Sdk">
 
   <PropertyGroup>
     <TargetFramework>net10.0-windows</TargetFramework>
@@ -19,9 +19,9 @@
   </ItemGroup>
 
   <ItemGroup>
-    <ProjectReference Include="..\GamepadBridge\GamepadBridge.csproj" />
-    <Reference Include="HIDMaestro.Core" HintPath="..\.deps\hm\HIDMaestro.Core.dll" />
-    <ProjectReference Include="..\GamepadBridge.Core\GamepadBridge.Core.csproj" />
+    <ProjectReference Include="..\..\src\GamepadBridge\GamepadBridge.csproj" />
+    <Reference Include="HIDMaestro.Core" HintPath="..\..\..\.deps\hm\HIDMaestro.Core.dll" />
+    <ProjectReference Include="..\..\src\GamepadBridge.Core\GamepadBridge.Core.csproj" />
   </ItemGroup>
 
 </Project>

@@ -1,0 +1,26 @@
+name: Distribuição Windows
+on:
+  push:
+    tags: ['v*']
+permissions:
+  contents: write
+jobs:
+  release:
+    runs-on: windows-2025
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '10.0.301'
+      - name: Compilar, testar e empacotar
+        shell: pwsh
+        env:
+          RELEASE_TAG: ${{ github.ref_name }}
+        run: ./GamepadBridge/scripts/build-release.ps1 -Tag $env:RELEASE_TAG
+      - name: Publicar instalador verificado
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_TAG: ${{ github.ref_name }}
+        run: |
+          gh release create $env:RELEASE_TAG dist/GamepadBridge-Setup.exe dist/SHA256SUMS.txt dist/CHANGELOG.md --verify-tag --title "Gamepad Bridge $env:RELEASE_TAG" --notes-file CHANGELOG.md

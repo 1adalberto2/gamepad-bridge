@@ -1,0 +1,5 @@
+<Solution>
+  <Project Path="src/GamepadBridge.Core/GamepadBridge.Core.csproj" />
+  <Project Path="tests/GamepadBridge.Tests/GamepadBridge.Tests.csproj" />
+  <Project Path="src/GamepadBridge/GamepadBridge.csproj" />
+</Solution>

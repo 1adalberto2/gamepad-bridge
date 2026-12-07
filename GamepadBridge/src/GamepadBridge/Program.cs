@@ -24,6 +24,24 @@ static class Program
     [STAThread]
     static int Main(string[] args)
     {
+        if (args is ["--check-usbip"] or ["--install-usbip"])
+        {
+            try
+            {
+                if (HIDMaestro.HMContext.IsUsbipBackendAvailable) return 0;
+                if (args[0] == "--check-usbip") return 1;
+                HIDMaestro.HMContext.InstallUsbipBackend();
+                return HIDMaestro.HMContext.IsUsbipBackendAvailable ? 0 : 2;
+            }
+            catch (Exception ex) { Directory.CreateDirectory(Data); Log(ex.ToString()); return 2; }
+        }
+        if (args is ["--request-exit"])
+        {
+            try { using var signal=EventWaitHandle.OpenExisting(@"Local\GamepadBridge.Exit"); signal.Set(); }
+            catch (WaitHandleCannotBeOpenedException) { }
+            catch (UnauthorizedAccessException) { return 1; }
+            return 0;
+        }
         Directory.CreateDirectory(Data);
         if (args is ["--probe", var path])
         {
@@ -61,6 +79,10 @@ static class Program
         {
             using var sdl = new Sdl();
             using var form = new Form1(sdl);
+            using var exitSignal=new EventWaitHandle(false,EventResetMode.AutoReset,@"Local\GamepadBridge.Exit");
+            using var checkExit=new System.Windows.Forms.Timer { Interval=250 };
+            checkExit.Tick += (_,_) => { if(exitSignal.WaitOne(0)) Application.Exit(); };
+            checkExit.Start();
             Application.Run(form);
             return 0;
         }
