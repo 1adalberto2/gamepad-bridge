@@ -7,6 +7,7 @@ public class OutputTests
 {
     [Theory]
     [InlineData("xbox-360-wired","A")]
+    [InlineData("dualshock-3","× Cruz")]
     [InlineData("dualshock-4-v2","× Cruz")]
     [InlineData("dualsense","× Cruz")]
     public void OfficialProfileEncodesTheSamePhysicalBinding(string id,string south)

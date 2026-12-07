@@ -1,83 +1,121 @@
 using System.Drawing.Drawing2D;
+using System.Drawing.Imaging;
 using GamepadBridge.Core;
 
 namespace GamepadBridge;
 
 internal sealed partial class ControllerView
 {
-    private OutputModel model=OutputModel.Xbox;
-    private long changedAt;
-    public void SetModel(OutputModel next)
+    // Authored against a 500 x 400 coordinate grid. The image itself retains its 3:2 aspect.
+    private sealed record Skin(string Asset, Point[] Centers, Size[] Sizes, Point[] Dpad)
     {
-        if(model!=next) changedAt=Environment.TickCount64;
-        model=next;
-        hover=selected=-1;
-        AccessibleName="Controle "+next.Name;
-        Invalidate();
+        private Bitmap? bitmap;
+        public Bitmap Image
+        {
+            get
+            {
+                if(bitmap is not null) return bitmap;
+                using var stream=typeof(ControllerView).Assembly.GetManifestResourceStream($"art.{Asset}.png")!;
+                using var original=new Bitmap(stream);
+                return bitmap=new Bitmap(original);
+            }
+        }
     }
 
-    private static readonly Rectangle[] SonyKeys =
-    [
-        new(735,211,52,52),new(789,160,52,52),new(681,160,52,52),new(735,109,52,52),
-        new(155,66,158,35),new(687,66,158,35),new(345,134,46,31),new(609,134,46,31),
-        new(299,246,108,108),new(593,246,108,108),new(179,28,112,34),new(709,28,112,34)
-    ];
+    private static Size[] Sizes(int face,int shoulder,int start,int stick,int trigger) =>
+        [new(face,face),new(face,face),new(face,face),new(face,face),
+         new(shoulder,18),new(shoulder,18),new(start,22),new(start,22),
+         new(stick,stick),new(stick,stick),new(trigger,12),new(trigger,12)];
 
-    private void PaintSony(Graphics g)
+    private static readonly Skin PS2=new("ps2",
+        [new(399,201),new(439,154),new(357,154),new(399,106),new(103,48),new(396,48),new(205,166),new(294,167),
+         new(172,255),new(325,255),new(104,24),new(396,24)],Sizes(35,65,26,75,48),
+        [new(102,123),new(103,185),new(80,154),new(130,154)]);
+    private static readonly Skin PS3=new("ps3",
+        [new(409,200),new(449,152),new(367,153),new(408,102),new(91,41),new(408,41),new(203,156),new(298,156),
+         new(169,246),new(332,246),new(91,13),new(408,13)],Sizes(35,64,29,76,46),
+        [new(93,124),new(93,184),new(68,154),new(119,154)]);
+    private static readonly Skin PS4=new("ps4",
+        [new(413,179),new(450,134),new(375,133),new(412,87),new(93,37),new(405,37),new(145,69),new(356,69),
+         new(169,218),new(330,218),new(93,16),new(405,16)],Sizes(34,74,17,62,62),
+        [new(89,96),new(89,166),new(62,135),new(116,135)]);
+    private static readonly Skin PS5=new("ps5",
+        [new(408,172),new(444,129),new(371,129),new(407,85),new(95,34),new(406,34),new(132,61),new(367,61),
+         new(172,214),new(327,214),new(94,17),new(406,17)],Sizes(34,62,16,60,51),
+        [new(94,99),new(94,163),new(69,129),new(122,129)]);
+
+    private OutputModel model=OutputModel.Xbox;
+    private bool ps2Layout;
+    private bool connected=true;
+    private long changedAt;
+    private Skin? Artwork => ps2Layout ? PS2 : model==OutputModel.DS3 ? PS3 :
+        model==OutputModel.DS4 ? PS4 : model==OutputModel.DS5 ? PS5 : null;
+    private static readonly RectangleF ArtFrame=new(110,15,780,520);
+    private static RectangleF ArtArea(Point p,Size size) => new(
+        ArtFrame.X+(p.X-size.Width/2f)*ArtFrame.Width/500,
+        ArtFrame.Y+(p.Y-size.Height/2f)*ArtFrame.Height/400,
+        size.Width*ArtFrame.Width/500,size.Height*ArtFrame.Height/400);
+    private static int HitArt(Skin skin,PointF local)
     {
-        bool white=model==OutputModel.DS5;
-        using var body=new GraphicsPath();
-        body.AddBezier(223,84,128,85,102,153,82,279);
-        body.AddBezier(82,279,49,486,92,white?535:464,166,440);
-        body.AddBezier(166,440,230,346,257,308,316,330);
-        body.AddBezier(316,330,413,382,433,333,500,337);
-        body.AddBezier(500,337,567,333,587,382,684,330);
-        body.AddBezier(684,330,743,308,770,346,834,440);
-        body.AddBezier(834,440,908,white?535:464,951,486,918,279);
-        body.AddBezier(918,279,898,153,872,85,777,84);
-        body.AddBezier(777,84,632,84,620,101,500,99);
-        body.AddBezier(500,99,380,101,368,84,223,84);
-        body.CloseFigure();
-        using var shell=new LinearGradientBrush(new Rectangle(65,75,870,420),
-            white?Color.WhiteSmoke:Color.FromArgb(84,92,110),white?Color.SlateGray:Color.FromArgb(20,23,33),70);
-        g.FillPath(shell,body);
-        using var edge=new Pen(white?Color.LightSlateGray:Color.DimGray,3);
-        g.DrawPath(edge,body);
-        using var inset=new GraphicsPath();
-        inset.AddBezier(352,109,418,100,582,100,648,109);
-        inset.AddBezier(648,109,620,181,615,209,582,216);
-        inset.AddLine(582,216,418,216);
-        inset.AddBezier(418,216,385,209,380,181,352,109);
-        inset.CloseFigure();
-        using var light=new Pen(white?Color.DeepSkyBlue:Color.CornflowerBlue,5);
-        g.DrawPath(light,inset);
-        g.FillPath(white?Brushes.Gainsboro:Brushes.DarkSlateGray,inset);
-        using var format=new StringFormat {Alignment=StringAlignment.Center,LineAlignment=StringAlignment.Center};
-        using var glyph=new Font("Segoe UI Symbol",30,FontStyle.Bold,GraphicsUnit.Pixel);
-        using var label=new Font("Segoe UI",13,FontStyle.Bold,GraphicsUnit.Pixel);
-        for(int i=0;i<SonyKeys.Length;i++)
+        for(int i=0;i<skin.Centers.Length;i++)
+            if(ArtArea(skin.Centers[i],skin.Sizes[i]).Contains(local)) return i;
+        return -1;
+    }
+    public void SetConnected(bool next)
+    {
+        if(connected==next) return;
+        connected=next;
+        Invalidate();
+    }
+    public void SetModel(OutputModel next,bool usePS2=false)
+    {
+        if(model!=next || ps2Layout!=usePS2) changedAt=Environment.TickCount64;
+        model=next;
+        ps2Layout=usePS2;
+        hover=selected=-1;
+        AccessibleName=usePS2?"Layout DualShock 2":"Controle "+next.Name;
+        Invalidate();
+    }
+    private void PaintArtwork(Graphics g,Skin skin)
+    {
+        var bitmap=skin.Image;
+        g.InterpolationMode=InterpolationMode.HighQualityBilinear;
+        g.DrawImage(bitmap,ArtFrame);
+        for(int i=0;i<12;i++)
         {
-            Rectangle r=SonyKeys[i];
-            bool pressed=i switch {10=>state.LT>0,11=>state.RT>0,_=>(state.Buttons&Targets[i].Mask)!=0};
-            using var cap=new LinearGradientBrush(r,pressed?Color.MediumAquamarine:Color.FromArgb(77,81,93),Color.FromArgb(16,19,28),80);
-            using var path=Studio.Round(r,Math.Min(r.Height/2,i is 4 or 5 or 10 or 11 ? 12 : 52));
-            g.FillPath(cap,path);
-            using var ring=new Pen(pressed?Color.Aquamarine:i==hover || i==selected?Color.DeepSkyBlue:Color.DimGray,3);
-            g.DrawPath(ring,path);
+            var area=ArtArea(skin.Centers[i],skin.Sizes[i]);
             if(i is 8 or 9)
             {
-                int dx=(i==8?state.LX:state.RX)*13/32768,dy=(i==8?state.LY:state.RY)*13/32768;
-                g.FillEllipse(Brushes.DarkSlateGray,r.X+14+dx,r.Y+14-dy,80,80);
-                g.DrawEllipse(edge,r.X+14+dx,r.Y+14-dy,80,80);
+                var x=i==8?state.LX:state.RX;
+                var y=i==8?state.LY:state.RY;
+                if(x!=0 || y!=0)
+                {
+                    g.FillEllipse(Brushes.Black,area);
+                    var moved=area;
+                    moved.Offset(x/32768f*area.Width*.15f,-y/32768f*area.Height*.15f);
+                    var saved=g.Save();
+                    using var clip=new GraphicsPath();
+                    clip.AddEllipse(moved);
+                    g.SetClip(clip,CombineMode.Intersect);
+                    var translated=ArtFrame;
+                    translated.Offset(moved.X-area.X,moved.Y-area.Y);
+                    g.DrawImage(bitmap,translated);
+                    g.Restore(saved);
+                    area=moved;
+                }
             }
-            string text=i<4?model.Slots[i][..1]:model.Slots[i];
-            Brush ink=i switch {0=>Brushes.LightSkyBlue,1=>Brushes.Salmon,2=>Brushes.Plum,3=>Brushes.Aquamarine,_=>Brushes.WhiteSmoke};
-            g.DrawString(text,i<4?glyph:label,ink,r,format);
+            bool down=i switch {10=>state.LT>0,11=>state.RT>0,_=>(state.Buttons&Targets[i].Mask)!=0};
+            if(down || i==hover || i==selected) Highlight(g,area,down);
         }
-        foreach(var (mask,x,y) in new[]{(1,225,139),(2,225,212),(4,190,175),(8,260,175)})
-        {
-            using var key=Studio.Round(new Rectangle(x-17,y-14,34,28),6);
-            g.FillPath((state.Buttons&mask)!=0?Brushes.Aquamarine:Brushes.DarkSlateGray,key);
-        }
+        for(int i=0;i<4;i++)
+            if((state.Buttons&(1<<i))!=0) Highlight(g,ArtArea(skin.Dpad[i],new Size(20,23)),true);
+    }
+    private static void Highlight(Graphics g,RectangleF area,bool pressed)
+    {
+        var color=pressed?Color.Aquamarine:Color.DeepSkyBlue;
+        using var glow=new SolidBrush(Color.FromArgb(55,color));
+        using var rim=new Pen(color,2.5f);
+        g.FillEllipse(glow,area);
+        g.DrawEllipse(rim,area);
     }
 }

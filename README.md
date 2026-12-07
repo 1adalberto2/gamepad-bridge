@@ -21,6 +21,7 @@ Na **Visão geral**, escolha o modelo. Em **Dispositivos**, ative a saída virtu
 | Modelo | Perfil HIDMaestro 2.4.2 | VID:PID |
 |---|---|---|
 | Xbox 360 | `xbox-360-wired` | 045E:028E |
+| DualShock 3 | `dualshock-3` | 054C:0268 |
 | DualShock 4 v2 | `dualshock-4-v2` | 054C:09CC |
 | DualSense | `dualsense` | 054C:0CE6 |
 
@@ -28,16 +29,23 @@ A troca envia o estado neutro, libera o dispositivo anterior e cria a saída sel
 
 Os símbolos dependem do suporte nativo e das configurações de cada jogo. Para testar PlayStation nativo, selecione só a saída Sony no jogo e confira se o Steam Input está fazendo outra conversão para Xbox. O Xbox 360 atende jogos exclusivos de XInput.
 
-**Expansão futura.** A ferramenta oficial da versão 2.4.2 resolve `dualshock-3` e `xbox-series-xs` em USB/IP. Ativá-los requer validar a criação, os relatórios de entrada, a identificação em jogos e o layout específico. Esses dois modelos não aparecem no seletor desta versão.
+**Layout físico DualShock 2.** Na Visão geral, ative o layout PS2 e escolha separadamente a saída que o Windows deve receber. A tabela de mapeamento indica o destino de cada comando quando os nomes diferem. O layout visual fica salvo em `visual-layout.txt`. O catálogo 2.4.2 oferece um HID genérico (`joypad-generic-hid`) e permite descritores personalizados, mas nenhum perfil identificado como DualShock 2. Um adaptador USB genérico expõe sua própria identidade. A versão atual oferece o layout PS2 com encaminhamento para uma das quatro saídas reais.
+
+**Ilustrações.** Os quatro arquivos em `GamepadBridge/Controllers` são renders gerados para este projeto com fundo transparente, orientados pelas referências visuais do usuário. As fotografias anexadas não foram copiadas para esses arquivos. Marcas e nomes identificam os respectivos modelos. A imagem Xbox preexistente veio do usuário e sua licença para redistribuição comercial não foi comprovada. Os analógicos, botões, gatilhos e direcional recebem camadas de feedback em coordenadas proporcionais. LEDs impressos na ilustração não indicam estado de bateria ou jogador.
+
+**Limites.** O PS2 usa o layout visual, o PS3 usa o perfil USB SIXAXIS de 49 bytes e depende de suporte do jogo a esse dispositivo. No DS4 e no DualSense o touchpad é apenas visível; microfone, movimento, pressão variável dos botões PS2/PS3 e gatilhos adaptativos não são produzidos pela entrada física atual. Xbox Series permanece uma possibilidade futura.
 
 ## Validação
 
 - Os testes xUnit usam dados simulados para escala, zona morta, inversão, botão/gatilho/POV, neutralização e perfil JSON.
 - No Windows x64, o executável abriu o controle físico `0079:0006` e leu 4 eixos, 12 botões e 1 POV em repouso. O Windows informa revisão USB `0107`; o SDL nesta máquina devolveu zero para a versão.
 - Para repetir a leitura física, rode `Start-Process .\publish\GamepadBridge.exe -ArgumentList '--probe probe.json' -Wait -PassThru`. A sondagem grava cerca de dois segundos de amostras, o último estado e a quantidade de estados distintos.
-- Em teste real via USB/IP, a sequência Xbox 360 → DualShock 4 → DualSense → Xbox 360 criou e removeu cada dispositivo. O Windows informou os respectivos VID/PID com status OK e o log da Steam registrou Xbox 360 Controller, PS4 Controller e DualSense Wireless Controller. Os testes xUnit verificam a codificação de estados mapeados e neutros nos três perfis oficiais. Testes exaustivos de desconexão física e recursos específicos de cada jogo continuam pendentes.
+- Em teste real via USB/IP, a sequência Xbox 360 → DualShock 4 → DualSense → Xbox 360 criou e removeu cada dispositivo. O Windows informou os respectivos VID/PID com status OK e o log da Steam registrou Xbox 360 Controller, PS4 Controller e DualSense Wireless Controller. Os testes xUnit verificam a codificação de estados mapeados e neutros nos quatro perfis oficiais. Testes exaustivos de desconexão física e recursos específicos de cada jogo continuam pendentes.
 
 - Red Dead Redemption 2 foi iniciado com a saída DualShock 4 e a entrada USB física. O usuário confirmou cruz e círculo no menu de pausa. O DualSense foi reconhecido pelo Windows e pela Steam, e aguarda validação de símbolos em jogo.
+
+- Na revisão visual, 144 verificações simuladas exercitaram os 12 botões dos quatro layouts PlayStation em três tamanhos. O teste automatizado da cruz compara quadros em repouso, acionados e liberados com imagens a 96, 120, 144 e 192 DPI. Os valores são escalas de teste, sem mudança de resolução física do monitor.
+- Para o PS3, foram confirmados o perfil oficial, a seleção USB/IP e a codificação em testes automatizados. O reconhecimento em jogo depende de validação individual.
 
 ## Dependências
 

@@ -83,12 +83,12 @@ internal sealed partial class ControllerView : Control
         var b=Project(t.X+t.W/2,t.Y+t.H/2);
         return RectangleF.FromLTRB(a.X,a.Y,b.X,b.Y);
     }
-    private int Hit(Point p)
+    internal int Hit(Point p)
     {
         float s=ScaleFactor;
         if (s<=0) return -1;
         var local=new PointF((p.X-(Width-1000*s)/2)/s,(p.Y-(Height-550*s)/2)/s);
-        if(model!=OutputModel.Xbox) return Array.FindIndex(SonyKeys,r=>r.Contains(Point.Round(local)));
+        if(Artwork is { } skin) return HitArt(skin,local);
         return Array.FindIndex(Targets,t=>Area(t).Contains(local));
     }
     protected override void OnMouseMove(MouseEventArgs e)
@@ -119,7 +119,7 @@ internal sealed partial class ControllerView : Control
         g.ScaleTransform(s,s);
         using var shadow=new SolidBrush(Color.FromArgb(80,0,0,0));
         g.FillEllipse(shadow,125,452,750,52);
-        if(model!=OutputModel.Xbox) { PaintSony(g); PaintTransition(g); return; }
+        if(Artwork is { } skin) { PaintArtwork(g,skin); PaintTransition(g); return; }
         g.DrawImageUnscaled(Face.Value,0,0);
         using var font=new Font("Segoe UI",16,FontStyle.Bold,GraphicsUnit.Pixel);
         using var format=new StringFormat { Alignment=StringAlignment.Center,LineAlignment=StringAlignment.Center };
@@ -166,6 +166,11 @@ internal sealed partial class ControllerView : Control
     }
     private void PaintTransition(Graphics g)
     {
+        if(!connected)
+        {
+            using var shade=new SolidBrush(Color.FromArgb(90,BackColor));
+            g.FillRectangle(shade,0,0,1000,550);
+        }
         if(changedAt==0) return;
         long elapsed=Environment.TickCount64-changedAt;
         if(elapsed>=140) { changedAt=0; return; }

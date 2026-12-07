@@ -6,6 +6,8 @@ namespace GamepadBridge;
 
 internal sealed class Form1 : Form
 {
+    private bool ps2Layout;
+    private string[] LayoutSlots => ps2Layout ? OutputModel.DS3.Slots : model.Slots;
     private OutputModel model = OutputModel.Xbox;
     private static readonly string ModelPath = Path.Combine(Program.Data,"output-model.txt");
     private static readonly string ProfilePath = Path.Combine(Program.Data, "dragonrise.json");
@@ -140,39 +142,58 @@ internal sealed class Form1 : Form
         outputStatus.Padding=summary.Padding;
         summary.BackColor=outputStatus.BackColor=Color.FromArgb(35,49,64);
         if (File.Exists(ModelPath)) Safe(()=>model=OutputModel.Find(File.ReadAllText(ModelPath).Trim()));
-        var picker = new ComboBox { DropDownStyle=ComboBoxStyle.DropDownList, Width=200, FlatStyle=FlatStyle.Flat,
-            BackColor=Studio.Panel, ForeColor=Color.WhiteSmoke, AccessibleName="Modelo de saída virtual" };
-        picker.Items.AddRange(OutputModel.All);
-        picker.SelectedItem=model;
-        controller.SetModel(model);
-        mappingPad.SetModel(model);
-        picker.SelectionChangeCommitted += (_,_) => Safe(() =>
+        var layoutPath=Path.Combine(Program.Data,"visual-layout.txt");
+        if(File.Exists(layoutPath)) Safe(()=>ps2Layout=File.ReadAllText(layoutPath).Trim()=="ps2");
+        var choices=new FlowLayoutPanel { AutoSize=true, WrapContents=true, BackColor=Studio.Panel };
+        var layoutChoice=new StudioSwitch { Text="Usar layout físico DualShock 2 (PS2)", Checked=ps2Layout };
+        var modelButtons=new Dictionary<OutputModel,Button>();
+        void RefreshModels()
         {
-            var next=(OutputModel)picker.SelectedItem!;
-            if(next==model) return;
-            try
+            controller.SetModel(model,ps2Layout);
+            mappingPad.SetModel(model,ps2Layout);
+            foreach(var pair in modelButtons)
             {
-                // Synchronous disposal completes before another tick can create the new device.
-                var old=output;
-                output=null;
-                old?.Dispose();
-                string temporary=ModelPath+".tmp";
-                File.WriteAllText(temporary,next.Id);
-                File.Move(temporary,ModelPath,true);
-                model=next;
-                controller.SetModel(next);
-                mappingPad.SetModel(next);
-                for(int i=0;i<buttons.Rows.Count;i++) buttons.Rows[i].Cells[0].Value=model.Slots[i];
-                note.Text=$"Modelo selecionado: {model.Name}.";
+                bool active=pair.Key==model;
+                pair.Value.BackColor=active?Studio.Accent:Studio.Line;
+                pair.Value.ForeColor=active?Studio.Canvas:Color.WhiteSmoke;
+                string generation=pair.Key==OutputModel.Xbox ? "" : pair.Key==OutputModel.DS3 ? "  ·  PS3" : pair.Key==OutputModel.DS4 ? "  ·  PS4" : "  ·  PS5";
+                pair.Value.Text=(active?"✓  ":"")+pair.Key.Name+generation;
             }
-            catch
+            for(int i=0;i<buttons.Rows.Count;i++) buttons.Rows[i].Cells[0].Value=BindingName(i);
+        }
+        foreach(var candidate in OutputModel.All)
+        {
+            var choice=ActionButton(candidate.Name,()=>Safe(() =>
             {
-                virtualBox.Checked=false;
-                picker.SelectedItem=model;
-                throw;
-            }
+                if(candidate==model) return;
+                try
+                {
+                    var old=output;
+                    output=null;
+                    old?.Dispose();
+                    string temporary=ModelPath+".tmp";
+                    File.WriteAllText(temporary,candidate.Id);
+                    File.Move(temporary,ModelPath,true);
+                    model=candidate;
+                    note.Text=$"Saída selecionada: {model.Name} · {model.UsbId}";
+                }
+                catch { virtualBox.Checked=false; throw; }
+                finally { RefreshModels(); }
+            }));
+            modelButtons.Add(candidate,choice);
+            choices.Controls.Add(choice);
+            string generation=candidate==OutputModel.Xbox?"Xbox 360":candidate==OutputModel.DS3?"PS3":candidate==OutputModel.DS4?"PS4":"PS5";
+            tips.SetToolTip(choice,$"{generation} · Perfil disponível · USB/IP · {candidate.UsbId}");
+        }
+        layoutChoice.CheckedChanged+=(_,_)=>Safe(()=>
+        {
+            File.WriteAllText(layoutPath,layoutChoice.Checked?"ps2":"automatic");
+            ps2Layout=layoutChoice.Checked;
+            RefreshModels();
         });
-        Card(dashboard,"Modelo de saída virtual",Row(picker,outputStatus,summary),edit);
+        RefreshModels();
+        Card(dashboard,"Saída virtual apresentada ao Windows",choices,Row(outputStatus,summary));
+        Card(dashboard,"Layout de mapeamento",layoutChoice,edit);
         Card(devices,"Entrada física   /   USB HID",status);
         Card(devices,"Saída virtual   /   USB/IP",virtualBox);
         live.BackColor=Studio.Panel; live.ForeColor=Studio.Accent;
@@ -200,9 +221,9 @@ internal sealed class Form1 : Form
             Configure(axes,620,148,"Eixo","Índice","Mínimo","Centro","Máximo","Zona morta","Inverter"),
             zoneLabel,zone,Row(calibrate,ActionButton("Salvar ajustes", () => Apply(true))));
         tips.SetToolTip(calibrate,"Comece com os analógicos em repouso. Depois, mova-os até os limites.");
-        Card(mapping,"Clique no comando virtual que deseja ajustar",mappingPad);
+        Card(mapping,"Clique no botão do layout que deseja ajustar",mappingPad);
         mappingPad.Picked += BeginCapture;
-        Configure(buttons, 620, 335, "Comando virtual", "Botão físico");
+        Configure(buttons, 620, 335, "Layout → saída", "Botão físico");
         buttons.ReadOnly = true;
         buttons.SelectionMode = DataGridViewSelectionMode.FullRowSelect;
         Card(mapping,"Associações do perfil",buttons);
@@ -265,13 +286,15 @@ internal sealed class Form1 : Form
         Program.Log("Gamepad Bridge iniciado");
     }
 
+    private string BindingName(int i) => LayoutSlots[i]==model.Slots[i] ? LayoutSlots[i] : $"{LayoutSlots[i]} → {model.Slots[i]}";
+
     private void BeginCapture(int slot)
     {
         if (slot < 0 || capturePrompt is not null) return;
         if (!input.Connected) { note.Text = "Conecte o controle para mapear."; return; }
         captureRow = slot;
         previous = (bool[])raw.Buttons.Clone();
-        string name = model.Slots[slot];
+        string name = BindingName(slot);
         mappingPad.SelectSlot(slot);
         buttons.CurrentCell = buttons.Rows[slot].Cells[0];
         using var prompt = new Form
@@ -281,7 +304,7 @@ internal sealed class Form1 : Form
             FormBorderStyle = FormBorderStyle.FixedDialog, MinimizeBox = false, MaximizeBox = false,
             ShowInTaskbar = false, Padding = new Padding(16)
         };
-        var title = new Label { Text = $"{model.Name}  ·  {name}", Dock = DockStyle.Top, Height = 42,
+        var title = new Label { Text = $"{(ps2Layout?"DualShock 2":model.Name)}  ·  {name}", Dock = DockStyle.Top, Height = 42,
             Font = new Font(Font.FontFamily,16,FontStyle.Bold), ForeColor = Color.Aquamarine };
         var hint = new Label { Text = "Pressione o botão correspondente no controle USB.", Dock = DockStyle.Top, Height = 42 };
         var cancel = ActionButton("Cancelar", () => prompt.Close());
@@ -355,9 +378,9 @@ internal sealed class Form1 : Form
             Axis axis = profile.Axes[i];
             axes.Rows.Add(names[i], axis.Index, axis.Min, axis.Center, axis.Max, axis.DeadZone, axis.Invert);
         }
-        var slots = model.Slots;
+        var slots = LayoutSlots;
         for (int i = 0; i < slots.Length; i++)
-            buttons.Rows.Add(slots[i], profile.Buttons[i]);
+            buttons.Rows.Add(BindingName(i), profile.Buttons[i]);
     }
 
     private static int Number(DataGridViewRow row, int index)
@@ -480,7 +503,7 @@ internal sealed class Form1 : Form
                             profile = candidate;
                             for (int i = 0; i < candidate.Buttons.Length; i++)
                                 buttons.Rows[i].Cells[1].Value = candidate.Buttons[i];
-                            note.Text = $"{model.Slots[slot]}  ←  Botão {pressed}   •   Perfil salvo";
+                            note.Text = $"{LayoutSlots[slot]}  ←  Botão {pressed}   •   Perfil salvo";
                         });
                     }
                 }
@@ -488,6 +511,8 @@ internal sealed class Form1 : Form
             }
 
             var mapped = profile.Map(raw);
+            controller.SetConnected(input.Connected);
+            mappingPad.SetConnected(input.Connected);
             controller.Display(mapped);
             mappingPad.Display(mapped);
             if (virtualRequested && input.Connected)
