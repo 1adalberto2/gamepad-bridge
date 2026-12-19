@@ -5,3 +5,22 @@ publish/
 *.user
 TestResults/
 dist/
+
+# Configuração local, diagnósticos e perfis pessoais
+.vs/
+.env
+.env.*
+!.env.example
+*.log
+*.dmp
+dragonrise.json
+probe.json
+
+# Credenciais e chaves de assinatura
+*.pfx
+*.p12
+*.pem
+*.key
+*.snk
+*.publishsettings
+*.pubxml.user

@@ -8,7 +8,7 @@ Transforme um joystick USB DragonRise/Microntek em um controle virtual para jogo
 
 ## Instalação
 
-1. Entre na conta do GitHub que tem acesso a este repositório privado e baixe **GamepadBridge-Setup.exe**.
+1. Baixe [**GamepadBridge-Setup.exe**](https://github.com/1adalberto2/gamepad-bridge/releases/latest/download/GamepadBridge-Setup.exe). O download é público e dispensa conta no GitHub.
 2. Execute o instalador, leia a licença e escolha o diretório, os atalhos e as preferências. O pacote inclui o aplicativo, o .NET Desktop Runtime, SDL3 e HIDMaestro.
 3. Para usar controle virtual, mantenha marcada a preparação do transporte USB/IP. Se o componente já estiver disponível, a instalação prossegue diretamente. Caso contrário, o Windows solicita autorização para instalar o transporte do HIDMaestro. Uma falha permite repetir a etapa ou usar o diagnóstico físico.
 4. Abra o Gamepad Bridge. A leitura física funciona em conta padrão. Para ativar a saída virtual, abra o aplicativo como administrador.
